@@ -10,17 +10,6 @@ const cronRoutes = require('./cron.routes');
 
 const router = express.Router();
 
-router.get('/health', (req, res) => {
-  res.json({
-    success: true,
-    data: {
-      status: 'ok',
-      service: 'poroto-petshop-api',
-      timestamp: new Date().toISOString(),
-    },
-  });
-});
-
 router.use('/auth', authRoutes);
 
 // POS sync routes (deben ir ANTES de /admin para no ser capturadas por adminRoutes)

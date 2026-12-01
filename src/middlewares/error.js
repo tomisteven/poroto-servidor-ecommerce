@@ -45,7 +45,7 @@ function errorHandler(error, req, res, next) {
     code = 'UPLOAD_ERROR';
     message =
       error.code === 'LIMIT_FILE_SIZE'
-        ? 'La imagen supera el máximo permitido de 10 MB.'
+        ? 'La imagen supera el máximo permitido de 4 MB.'
         : 'No pudimos procesar el archivo enviado.';
   }
 

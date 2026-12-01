@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "API REST del e-commerce de petshop.",
-  "main": "src/local.js",
+  "main": "src/server.js",
   "scripts": {
     "dev": "nodemon src/local.js",
     "start": "node src/local.js",
