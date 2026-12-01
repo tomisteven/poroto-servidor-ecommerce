@@ -1,0 +1,141 @@
+const asyncHandler = require('../utils/asyncHandler');
+const { logAudit } = require('../services/audit.service');
+const productService = require('../services/product.service');
+const aiContent = require('../services/aiContent.service');
+
+const list = asyncHandler(async (req, res) => {
+  const data = await productService.listProducts(req.query);
+  res.json({ success: true, data });
+});
+
+const get = asyncHandler(async (req, res) => {
+  const product = await productService.getProduct(req.params.id);
+  res.json({ success: true, data: { product } });
+});
+
+const create = asyncHandler(async (req, res) => {
+  const product = await productService.createProduct(req.body);
+
+  await logAudit({
+    req,
+    action: 'product.create',
+    moduleName: 'catalog',
+    entity: 'Product',
+    entityId: product.id,
+    changes: { name: product.name, status: product.status },
+  });
+
+  res.status(201).json({ success: true, data: { product } });
+});
+
+const update = asyncHandler(async (req, res) => {
+  const product = await productService.updateProduct(req.params.id, req.body);
+
+  await logAudit({
+    req,
+    action: 'product.update',
+    moduleName: 'catalog',
+    entity: 'Product',
+    entityId: product.id,
+    changes: { name: product.name, status: product.status },
+  });
+
+  res.json({ success: true, data: { product } });
+});
+
+const updateStock = asyncHandler(async (req, res) => {
+  const product = await productService.updateStock(req.params.id, req.body);
+
+  await logAudit({
+    req,
+    action: 'product.stock',
+    moduleName: 'catalog',
+    entity: 'Product',
+    entityId: product.id,
+    changes: { stock: req.body.stock, stockKg: req.body.stockKg },
+  });
+
+  res.json({ success: true, data: { product } });
+});
+
+const archive = asyncHandler(async (req, res) => {
+  const product = await productService.archiveProduct(req.params.id);
+
+  await logAudit({
+    req,
+    action: 'product.archive',
+    moduleName: 'catalog',
+    entity: 'Product',
+    entityId: product.id,
+  });
+
+  res.json({ success: true, data: { product } });
+});
+
+const duplicate = asyncHandler(async (req, res) => {
+  const product = await productService.duplicateProduct(req.params.id);
+
+  await logAudit({
+    req,
+    action: 'product.duplicate',
+    moduleName: 'catalog',
+    entity: 'Product',
+    entityId: product.id,
+    changes: { name: product.name, slug: product.slug, sourceId: req.params.id },
+  });
+
+  res.status(201).json({ success: true, data: { product } });
+});
+
+const destroy = asyncHandler(async (req, res) => {
+  const product = await productService.deleteProduct(req.params.id);
+
+  await logAudit({
+    req,
+    action: 'product.delete',
+    moduleName: 'catalog',
+    entity: 'Product',
+    entityId: product.id,
+    changes: { name: product.name, slug: product.slug },
+  });
+
+  res.json({ success: true, data: { product } });
+});
+
+const bulkUpdate = asyncHandler(async (req, res) => {
+  const data = await productService.bulkUpdateProducts(req.body);
+
+  await logAudit({
+    req,
+    action: `product.bulk.${req.body.action}`,
+    moduleName: 'catalog',
+    entity: 'Product',
+    changes: { ...req.body, found: data.found },
+  });
+
+  res.json({ success: true, data });
+});
+
+const generateContent = asyncHandler(async (req, res) => {
+  const data = await aiContent.generateProductContent(req.body);
+  res.json({ success: true, data });
+});
+
+const summary = asyncHandler(async (req, res) => {
+  const data = await productService.getCatalogSummary();
+  res.json({ success: true, data });
+});
+
+module.exports = {
+  list,
+  get,
+  create,
+  update,
+  updateStock,
+  archive,
+  duplicate,
+  destroy,
+  bulkUpdate,
+  generateContent,
+  summary,
+};

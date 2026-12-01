@@ -1,0 +1,109 @@
+const mongoose = require('mongoose');
+const {
+  PRODUCT_TYPES,
+  PRODUCT_STATUS,
+  SPECIES,
+  STAGES,
+  BREED_SIZES,
+} = require('../config/constants');
+const { baseSchemaOptions, imageSchema, seoSchema } = require('./base');
+
+const productFaqSchema = new mongoose.Schema(
+  {
+    question: { type: String, required: true, trim: true, maxlength: 240 },
+    answer: { type: String, required: true, trim: true, maxlength: 2000 },
+  },
+  { _id: true }
+);
+
+const productSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 180 },
+    slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    shortDescription: { type: String, trim: true, default: '', maxlength: 300 },
+    description: { type: String, default: '' },
+
+    category: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', default: null },
+    brand: { type: mongoose.Schema.Types.ObjectId, ref: 'Brand', default: null },
+    tags: { type: [mongoose.Schema.Types.ObjectId], ref: 'Tag', default: [] },
+
+    species: { type: String, enum: SPECIES, default: 'otros', index: true },
+    stage: { type: String, enum: STAGES, default: 'todas', index: true },
+    breedSize: { type: String, enum: BREED_SIZES, default: 'todas', index: true },
+
+    images: { type: [imageSchema], default: [] },
+
+    type: { type: String, enum: Object.values(PRODUCT_TYPES), required: true, index: true },
+
+    price: {
+      type: Number,
+      min: 0,
+      required: function priceRequired() {
+        return this.type === PRODUCT_TYPES.UNIT;
+      },
+    },
+    offerPrice: { type: Number, min: 0, default: null },
+    offerStartsAt: { type: Date, default: null },
+    offerEndsAt: { type: Date, default: null },
+    pricePerKg: {
+      type: Number,
+      min: 0,
+      required: function pricePerKgRequired() {
+        return this.type === PRODUCT_TYPES.BULK;
+      },
+    },
+    saleByKg: { type: Boolean, default: false, index: true },
+
+    stock: { type: Number, min: 0, default: 0 },
+    stockKg: { type: Number, min: 0, default: 0 },
+    minStock: { type: Number, min: 0, default: 3 },
+    minStockKg: { type: Number, min: 0, default: 2 },
+
+    bulkMinKg: { type: Number, min: 0, default: null },
+    bulkStepKg: { type: Number, min: 0, default: null },
+    bulkMinAmount: { type: Number, min: 0, default: null },
+
+    weightKg: { type: Number, min: 0, default: 0 },
+    sku: { type: String, trim: true, unique: true, sparse: true, default: undefined },
+
+    status: { type: String, enum: PRODUCT_STATUS, default: 'borrador', index: true },
+    isFeatured: { type: Boolean, default: false, index: true },
+    order: { type: Number, default: 0, min: 0 },
+    salesCount: { type: Number, default: 0, min: 0 },
+
+    // Agrupa presentaciones del mismo alimento (bolsa cerrada + fraccionado).
+    variantGroup: { type: String, trim: true, default: '', index: true },
+    relatedProducts: { type: [mongoose.Schema.Types.ObjectId], ref: 'Product', default: [] },
+
+    faqs: { type: [productFaqSchema], default: [] },
+    seo: { type: seoSchema, default: () => ({}) },
+  },
+  baseSchemaOptions
+);
+
+productSchema.index({ name: 'text', shortDescription: 'text', description: 'text' });
+productSchema.index({ category: 1, status: 1, order: 1 });
+productSchema.index({ isFeatured: 1, status: 1, order: 1 });
+
+productSchema.methods.hasActiveOffer = function hasActiveOffer(now = new Date()) {
+  if (this.offerPrice == null) return false;
+  if (this.offerStartsAt && this.offerStartsAt > now) return false;
+  if (this.offerEndsAt && this.offerEndsAt < now) return false;
+  return true;
+};
+
+productSchema.virtual('effectivePrice').get(function effectivePrice() {
+  if (this.type === PRODUCT_TYPES.BULK) return this.pricePerKg;
+  if (this.hasActiveOffer()) return this.offerPrice;
+  return this.price;
+});
+
+productSchema.virtual('availableStock').get(function availableStock() {
+  return this.type === PRODUCT_TYPES.BULK ? this.stockKg : this.stock;
+});
+
+productSchema.virtual('inStock').get(function inStock() {
+  return this.availableStock > 0;
+});
+
+module.exports = mongoose.model('Product', productSchema);

@@ -1,0 +1,707 @@
+const crypto = require('crypto');
+const Order = require('../models/Order');
+const Product = require('../models/Product');
+const SiteSettings = require('../models/SiteSettings');
+const AppError = require('../utils/AppError');
+const { parsePagination, buildPagination } = require('../utils/pagination');
+const { quoteShipping, roundMoney } = require('./shipping.service');
+const { validateCoupon, consumeCoupon } = require('./coupon.service');
+const { isMercadoPagoConfigured, createPreference } = require('./payment.service');
+const cloudinary = require('./cloudinary.service');
+const {
+  sendOrderConfirmation,
+  sendPaymentReceived,
+  sendStatusChange,
+} = require('./email.service');
+const { PRODUCT_TYPES, ORDER_STATUS, PAYMENT_STATUS } = require('../config/constants');
+
+const PAYMENT_LABELS = {
+  mercadopago: 'Mercado Pago',
+  transferencia: 'Transferencia bancaria',
+  efectivo: 'Efectivo al retirar',
+};
+
+function escapeRegex(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function activeOffer(product, now = new Date()) {
+  if (product.offerPrice == null) return false;
+  if (product.offerStartsAt && new Date(product.offerStartsAt) > now) return false;
+  if (product.offerEndsAt && new Date(product.offerEndsAt) < now) return false;
+  return product.type === PRODUCT_TYPES.UNIT;
+}
+
+async function generateOrderNumber() {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const date = new Date();
+    const stamp = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(
+      date.getDate()
+    ).padStart(2, '0')}`;
+    const suffix = crypto.randomInt(1000, 9999);
+    const orderNumber = `PP-${stamp}-${suffix}`;
+    const exists = await Order.exists({ orderNumber });
+    if (!exists) return orderNumber;
+  }
+  throw new AppError('No pudimos generar el número de pedido.', 500, 'ORDER_NUMBER_ERROR');
+}
+
+function normalizeCustomer(input = {}) {
+  const customer = {
+    firstName: String(input.firstName || '').trim().slice(0, 80),
+    lastName: String(input.lastName || '').trim().slice(0, 80),
+    email: String(input.email || '').trim().toLowerCase().slice(0, 180),
+    phone: String(input.phone || '').trim().slice(0, 40),
+    dni: String(input.dni || '').trim().slice(0, 20),
+  };
+
+  if (!customer.firstName || !customer.lastName) {
+    throw new AppError('Ingresá nombre y apellido.', 422, 'CUSTOMER_NAME_REQUIRED');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
+    throw new AppError('Ingresá un email válido.', 422, 'CUSTOMER_EMAIL_INVALID');
+  }
+  if (!customer.phone) {
+    throw new AppError('Ingresá un teléfono de contacto.', 422, 'CUSTOMER_PHONE_REQUIRED');
+  }
+
+  return customer;
+}
+
+function normalizeAddress(input = {}) {
+  return {
+    label: String(input.label || 'Casa').trim().slice(0, 40),
+    recipient: String(input.recipient || '').trim().slice(0, 120),
+    phone: String(input.phone || '').trim().slice(0, 40),
+    street: String(input.street || '').trim().slice(0, 160),
+    number: String(input.number || '').trim().slice(0, 20),
+    floor: String(input.floor || '').trim().slice(0, 40),
+    city: String(input.city || '').trim().slice(0, 100),
+    province: String(input.province || '').trim().slice(0, 100),
+    postalCode: String(input.postalCode || '').trim().slice(0, 20),
+    references: String(input.references || '').trim().slice(0, 300),
+    lat: Number.isFinite(Number(input.lat)) ? Number(input.lat) : null,
+    lng: Number.isFinite(Number(input.lng)) ? Number(input.lng) : null,
+    isDefault: Boolean(input.isDefault),
+  };
+}
+
+function roundKg(value) {
+  return Math.round((Number(value) || 0) * 1000) / 1000;
+}
+
+async function resolveItems(rawItems = [], settings) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    throw new AppError('Tu carrito está vacío.', 422, 'EMPTY_CART');
+  }
+  if (rawItems.length > 50) {
+    throw new AppError('El carrito tiene demasiados productos.', 422, 'CART_TOO_LARGE');
+  }
+
+  const ids = [...new Set(rawItems.map((item) => String(item.productId || item.id || '')))];
+  if (ids.some((id) => !/^[a-f0-9]{24}$/i.test(id))) {
+    throw new AppError('Hay un producto inválido en el carrito.', 422, 'INVALID_PRODUCT');
+  }
+
+  const products = await Product.find({ _id: { $in: ids }, status: 'activo' }).lean();
+  const byId = new Map(products.map((product) => [product._id.toString(), product]));
+  const bulkConfig = settings?.bulk || {};
+  const now = new Date();
+
+  return rawItems.map((raw) => {
+    const product = byId.get(String(raw.productId || raw.id));
+    if (!product) {
+      throw new AppError('Uno de los productos ya no está disponible.', 409, 'PRODUCT_UNAVAILABLE');
+    }
+
+    if (product.type === PRODUCT_TYPES.BULK) {
+      const minKg = Number(product.bulkMinKg ?? bulkConfig.minKg ?? 0.5);
+      const stepKg = Number(product.bulkStepKg ?? bulkConfig.stepKg ?? 0.5);
+      let kg = roundKg(raw.kg ?? raw.quantity);
+
+      if (!Number.isFinite(kg) || kg <= 0) {
+        throw new AppError(`Indicá los kilos de ${product.name}.`, 422, 'INVALID_KG');
+      }
+      if (kg < minKg) {
+        throw new AppError(
+          `El mínimo de ${product.name} es ${minKg} kg.`,
+          422,
+          'BULK_MIN_KG',
+          { minKg }
+        );
+      }
+      if (stepKg > 0) {
+        kg = Math.round(kg / stepKg) * stepKg;
+        kg = roundKg(kg);
+      }
+      if (kg < minKg) kg = minKg;
+
+      const subtotal = roundMoney(product.pricePerKg * kg);
+      const minAmount = Number(product.bulkMinAmount || 0);
+      if (minAmount > 0 && subtotal < minAmount) {
+        throw new AppError(
+          `La compra mínima de ${product.name} es $${minAmount.toLocaleString('es-AR')}.`,
+          422,
+          'BULK_MIN_AMOUNT',
+          { minAmount }
+        );
+      }
+      if (product.stockKg < kg) {
+        throw new AppError(
+          `No hay stock suficiente de ${product.name}.`,
+          409,
+          'INSUFFICIENT_STOCK',
+          { available: product.stockKg, requested: kg }
+        );
+      }
+
+      return {
+        product,
+        item: {
+          product: product._id,
+          name: product.name,
+          sku: product.sku || '',
+          type: product.type,
+          image: product.images?.find((image) => image.isPrimary)?.url || product.images?.[0]?.url || '',
+          quantity: 0,
+          kg,
+          unitPrice: 0,
+          pricePerKg: product.pricePerKg,
+          subtotal,
+        },
+        categoryId: product.category ? String(product.category) : '',
+        weightKg: kg,
+      };
+    }
+
+    const quantity = Math.max(Math.floor(Number(raw.quantity) || 0), 0);
+    if (quantity < 1) {
+      throw new AppError(`Indicá la cantidad de ${product.name}.`, 422, 'INVALID_QUANTITY');
+    }
+    if (product.stock < quantity) {
+      throw new AppError(
+        `No hay stock suficiente de ${product.name}.`,
+        409,
+        'INSUFFICIENT_STOCK',
+        { available: product.stock, requested: quantity }
+      );
+    }
+
+    const unitPrice = activeOffer(product, now) ? product.offerPrice : product.price;
+    const subtotal = roundMoney(unitPrice * quantity);
+
+    return {
+      product,
+      item: {
+        product: product._id,
+        name: product.name,
+        sku: product.sku || '',
+        type: product.type,
+        image: product.images?.find((image) => image.isPrimary)?.url || product.images?.[0]?.url || '',
+        quantity,
+        kg: 0,
+        unitPrice,
+        pricePerKg: 0,
+        subtotal,
+      },
+      categoryId: product.category ? String(product.category) : '',
+      weightKg: (Number(product.weightKg) || 0) * quantity,
+    };
+  });
+}
+
+async function reserveStock(lines) {
+  const reserved = [];
+
+  for (const line of lines) {
+    const filter = {
+      _id: line.product._id,
+      status: 'activo',
+      ...(line.item.type === PRODUCT_TYPES.BULK
+        ? { stockKg: { $gte: line.item.kg } }
+        : { stock: { $gte: line.item.quantity } }),
+    };
+    const update =
+      line.item.type === PRODUCT_TYPES.BULK
+        ? { $inc: { stockKg: -line.item.kg } }
+        : { $inc: { stock: -line.item.quantity } };
+
+    const result = await Product.updateOne(filter, update);
+    if (result.modifiedCount !== 1) {
+      await releaseStock(reserved);
+      throw new AppError(
+        `No hay stock suficiente de ${line.product.name}.`,
+        409,
+        'INSUFFICIENT_STOCK',
+        { productId: line.product._id.toString() }
+      );
+    }
+    reserved.push(line);
+  }
+
+  return reserved;
+}
+
+async function releaseStock(lines = []) {
+  await Promise.all(
+    lines.map((line) => {
+      const update =
+        line.item?.type === PRODUCT_TYPES.BULK || line.type === PRODUCT_TYPES.BULK
+          ? { $inc: { stockKg: line.item?.kg ?? line.kg ?? 0 } }
+          : { $inc: { stock: line.item?.quantity ?? line.quantity ?? 0 } };
+      return Product.updateOne({ _id: line.product?._id || line.product }, update);
+    })
+  );
+}
+
+async function releaseOrderStock(order) {
+  if (!order.stockReserved) return;
+  await releaseStock(order.items);
+  order.stockReserved = false;
+}
+
+function resolveExpiration(paymentMethod, settings) {
+  const now = Date.now();
+  if (paymentMethod === 'efectivo') {
+    return new Date(now + (Number(settings?.payments?.cashReservationHours) || 24) * 60 * 60 * 1000);
+  }
+  if (paymentMethod === 'transferencia') {
+    return new Date(now + 48 * 60 * 60 * 1000);
+  }
+  return new Date(now + 60 * 60 * 1000);
+}
+
+async function createOrder(payload = {}, { user = null, siteUrl = '', notificationUrl = '' } = {}) {
+  const settings = await SiteSettings.findOne({ key: 'site' }).lean();
+  const customer = normalizeCustomer(payload.customer);
+  const lines = await resolveItems(payload.items, settings);
+  const subtotal = roundMoney(lines.reduce((total, line) => total + line.item.subtotal, 0));
+  const weightKg = lines.reduce((total, line) => total + line.weightKg, 0);
+
+  const deliveryMethod = payload.deliveryMethod === 'pickup' ? 'pickup' : 'delivery';
+  const address = normalizeAddress(payload.shipping || payload.address || {});
+  const shipping = await quoteShipping({
+    deliveryMethod,
+    ...address,
+    subtotal,
+    weightKg,
+  });
+
+  const paymentMethod = ['mercadopago', 'transferencia', 'efectivo'].includes(payload.paymentMethod)
+    ? payload.paymentMethod
+    : 'transferencia';
+
+  if (paymentMethod === 'mercadopago' && !isMercadoPagoConfigured()) {
+    throw new AppError(
+      'Mercado Pago no está disponible en este momento. Elegí transferencia o efectivo.',
+      503,
+      'PAYMENT_NOT_CONFIGURED'
+    );
+  }
+  if (paymentMethod === 'transferencia' && settings?.payments?.transferEnabled === false) {
+    throw new AppError('La transferencia no está disponible.', 422, 'TRANSFER_DISABLED');
+  }
+  if (paymentMethod === 'efectivo' && settings?.payments?.cashEnabled === false) {
+    throw new AppError('El pago en efectivo no está disponible.', 422, 'CASH_DISABLED');
+  }
+  if (
+    paymentMethod === 'efectivo' &&
+    settings?.payments?.cashOnlyPickup !== false &&
+    deliveryMethod !== 'pickup'
+  ) {
+    throw new AppError(
+      'El pago en efectivo sólo está disponible para retiro en el local.',
+      422,
+      'CASH_ONLY_PICKUP'
+    );
+  }
+
+  let coupon = null;
+  if (payload.couponCode) {
+    coupon = await validateCoupon({
+      code: payload.couponCode,
+      subtotal,
+      items: lines.map((line) => ({
+        productId: line.product._id.toString(),
+        categoryId: line.categoryId,
+        subtotal: line.item.subtotal,
+      })),
+      user: user || { _id: null, email: customer.email },
+    });
+  }
+
+  const couponDiscount = coupon?.discount || 0;
+  const transferPercent =
+    paymentMethod === 'transferencia'
+      ? Number(settings?.payments?.transferDiscountPercent) || 0
+      : 0;
+  const transferBase =
+    subtotal -
+    couponDiscount +
+    (settings?.payments?.transferDiscountAppliesToShipping ? shipping.cost : 0);
+  const transferDiscount = roundMoney(Math.max(transferBase, 0) * (transferPercent / 100));
+  const discount = roundMoney(couponDiscount + transferDiscount);
+  const total = roundMoney(Math.max(subtotal - discount + shipping.cost, 0));
+
+  const orderNumber = await generateOrderNumber();
+  let reserved = [];
+
+  try {
+    reserved = await reserveStock(lines);
+  } catch (error) {
+    throw error;
+  }
+
+  const order = new Order({
+    orderNumber,
+    user: user?._id || null,
+    customer,
+    items: lines.map((line) => line.item),
+    status: 'pendiente_pago',
+    deliveryMethod,
+    shipping: {
+      address: deliveryMethod === 'delivery' ? address : undefined,
+      distanceKm: shipping.distanceKm,
+      cost: shipping.cost,
+      freeShippingApplied: shipping.freeShippingApplied,
+      zoneLabel: shipping.zoneLabel,
+    },
+    paymentMethod,
+    paymentStatus: 'pendiente',
+    payment: {
+      provider: paymentMethod === 'mercadopago' ? 'mercadopago' : paymentMethod,
+      discountPercent: transferPercent,
+      discountAmount: transferDiscount,
+    },
+    coupon: coupon ? { code: coupon.code, discount: couponDiscount } : undefined,
+    totals: {
+      subtotal,
+      discount,
+      shipping: shipping.cost,
+      total,
+    },
+    stockReserved: true,
+    expiresAt: resolveExpiration(paymentMethod, settings),
+    notes: String(payload.notes || '').trim().slice(0, 1000),
+    statusHistory: [{ status: 'pendiente_pago', note: 'Pedido creado desde la tienda.' }],
+  });
+
+  try {
+    await order.save();
+    if (coupon) await consumeCoupon(coupon.code);
+  } catch (error) {
+    await releaseStock(reserved);
+    throw error;
+  }
+
+  let paymentResult = null;
+  if (paymentMethod === 'mercadopago') {
+    try {
+      paymentResult = await createPreference({ order, siteUrl, notificationUrl });
+      order.payment.preferenceId = paymentResult.preferenceId;
+      await order.save();
+    } catch (error) {
+      await releaseOrderStock(order);
+      order.status = 'cancelado';
+      order.cancelledAt = new Date();
+      order.statusHistory.push({ status: 'cancelado', note: 'No se pudo iniciar el pago.' });
+      await order.save();
+      throw error;
+    }
+  }
+
+  sendOrderConfirmation(order).catch(() => {});
+
+  return {
+    order: order.toJSON(),
+    payment: paymentResult,
+    instructions: buildInstructions(order, settings, shipping),
+  };
+}
+
+function buildInstructions(order, settings, shipping) {
+  if (order.paymentMethod === 'transferencia') {
+    const bank = settings?.payments?.bank || {};
+    return {
+      title: 'Transferencia bancaria',
+      text:
+        settings?.payments?.transferInstructions ||
+        'Transferí el monto exacto y enviá el comprobante por WhatsApp.',
+      bank,
+      amount: order.totals.total,
+      discountPercent: order.payment.discountPercent,
+    };
+  }
+
+  if (order.paymentMethod === 'efectivo') {
+    return {
+      title: 'Efectivo al retirar',
+      text: `Reservamos tu pedido por ${
+        settings?.payments?.cashReservationHours || 24
+      } horas. Abonás al retirar en el local.`,
+      amount: order.totals.total,
+    };
+  }
+
+  return {
+    title: 'Mercado Pago',
+    text: 'Completá el pago en Mercado Pago para confirmar tu pedido.',
+    amount: order.totals.total,
+    shippingText: shipping?.estimatedDeliveryText || '',
+  };
+}
+
+async function findOrderForCustomer({ orderNumber, email, user }) {
+  const order = await Order.findOne({ orderNumber });
+  if (!order) throw new AppError('El pedido no existe.', 404, 'ORDER_NOT_FOUND');
+
+  const isOwner =
+    (user && order.user && String(order.user) === String(user._id)) ||
+    (email && order.customer.email === String(email).toLowerCase().trim());
+
+  if (!isOwner) {
+    throw new AppError('No podés ver este pedido.', 403, 'ORDER_FORBIDDEN');
+  }
+
+  return order;
+}
+
+async function getOrderForCustomer({ orderNumber, email, user }) {
+  const order = await findOrderForCustomer({ orderNumber, email, user });
+  return order.toJSON();
+}
+
+async function cancelOrderForCustomer({ orderNumber, email, user }) {
+  const order = await findOrderForCustomer({ orderNumber, email, user });
+
+  if (order.status !== 'pendiente_pago' || order.paymentStatus === 'aprobado') {
+    throw new AppError(
+      'Solo podés cancelar pedidos pendientes de pago.',
+      422,
+      'ORDER_NOT_CANCELLABLE'
+    );
+  }
+
+  await releaseOrderStock(order);
+  order.status = 'cancelado';
+  order.cancelledAt = new Date();
+  order.statusHistory.push({
+    status: 'cancelado',
+    note: 'Pedido cancelado por el cliente.',
+    by: user?._id || null,
+  });
+  await order.save();
+
+  sendStatusChange(order).catch(() => {});
+  return order.toJSON();
+}
+
+async function uploadOrderReceipt({ orderNumber, email, user, file }) {
+  const order = await findOrderForCustomer({ orderNumber, email, user });
+
+  if (['cancelado', 'reembolsado'].includes(order.status)) {
+    throw new AppError(
+      'Este pedido ya no está abierto para recibir comprobantes.',
+      422,
+      'ORDER_NOT_OPEN'
+    );
+  }
+  if (order.paymentMethod !== 'transferencia') {
+    throw new AppError(
+      'Este pedido no se paga por transferencia.',
+      422,
+      'RECEIPT_NOT_REQUIRED'
+    );
+  }
+  if (order.paymentStatus === 'aprobado') {
+    throw new AppError(
+      'El pago de este pedido ya fue confirmado.',
+      422,
+      'ORDER_ALREADY_PAID'
+    );
+  }
+  if (!file) {
+    throw new AppError('Seleccioná el comprobante para subir.', 422, 'FILE_REQUIRED');
+  }
+
+  const previousPublicId = order.payment.receiptPublicId;
+  const result = await cloudinary.uploadBuffer(file.buffer, { folder: 'receipts' });
+
+  order.payment.receiptUrl = result.secure_url;
+  order.payment.receiptPublicId = result.public_id;
+  order.statusHistory.push({
+    status: order.status,
+    note: 'Comprobante de transferencia recibido.',
+    by: user?._id || null,
+  });
+  await order.save();
+
+  if (previousPublicId) {
+    cloudinary.destroy(previousPublicId).catch(() => {});
+  }
+
+  return order.toJSON();
+}
+
+async function listCustomerOrders(user, query = {}) {
+  const { page, limit, skip } = parsePagination(query, { defaultLimit: 10, maxLimit: 30 });
+  const filter = { $or: [{ user: user._id }, { 'customer.email': user.email }] };
+  const [items, total] = await Promise.all([
+    Order.find(filter).sort('-createdAt').skip(skip).limit(limit).lean(),
+    Order.countDocuments(filter),
+  ]);
+  return { items, pagination: buildPagination(total, page, limit) };
+}
+
+async function listAdminOrders(query = {}) {
+  const { page, limit, skip } = parsePagination(query, { defaultLimit: 20, maxLimit: 100 });
+  const filter = {};
+  if (query.status && ORDER_STATUS.includes(query.status)) filter.status = query.status;
+  if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
+  if (query.paymentMethod) filter.paymentMethod = query.paymentMethod;
+  if (query.deliveryMethod) filter.deliveryMethod = query.deliveryMethod;
+
+  const search = String(query.search || '').trim();
+  if (search) {
+    const escaped = escapeRegex(search);
+    filter.$or = [
+      { orderNumber: { $regex: escaped, $options: 'i' } },
+      { 'customer.email': { $regex: escaped, $options: 'i' } },
+      { 'customer.firstName': { $regex: escaped, $options: 'i' } },
+      { 'customer.lastName': { $regex: escaped, $options: 'i' } },
+    ];
+  }
+
+  const [items, total] = await Promise.all([
+    Order.find(filter).sort('-createdAt').skip(skip).limit(limit).lean(),
+    Order.countDocuments(filter),
+  ]);
+
+  return { items, pagination: buildPagination(total, page, limit) };
+}
+
+async function getAdminOrder(id) {
+  const order = await Order.findById(id).populate('user', 'name email role');
+  if (!order) throw new AppError('El pedido no existe.', 404, 'ORDER_NOT_FOUND');
+  return order;
+}
+
+async function updateOrderStatus(id, { status, note, paymentStatus, internalNotes }, user) {
+  const order = await Order.findById(id);
+  if (!order) throw new AppError('El pedido no existe.', 404, 'ORDER_NOT_FOUND');
+
+  const previousStatus = order.status;
+  const previousPaymentStatus = order.paymentStatus;
+  if (status && !ORDER_STATUS.includes(status)) {
+    throw new AppError('El estado indicado no es válido.', 422, 'INVALID_STATUS');
+  }
+  if (paymentStatus && !PAYMENT_STATUS.includes(paymentStatus)) {
+    throw new AppError('El estado de pago indicado no es válido.', 422, 'INVALID_PAYMENT_STATUS');
+  }
+
+  if (status) {
+    order.status = status;
+    order.statusHistory.push({
+      status,
+      note: String(note || '').trim().slice(0, 500),
+      by: user?._id || null,
+    });
+    if (status === 'entregado') order.deliveredAt = new Date();
+    if (status === 'cancelado') order.cancelledAt = new Date();
+    if (['cancelado', 'reembolsado'].includes(status)) await releaseOrderStock(order);
+    if (status === 'pagado' && order.paymentStatus !== 'aprobado') {
+      order.paymentStatus = 'aprobado';
+      order.payment.approvedAt = new Date();
+      order.payment.confirmedBy = user?._id || null;
+    }
+  }
+
+  if (paymentStatus) {
+    order.paymentStatus = paymentStatus;
+    if (paymentStatus === 'aprobado') {
+      order.payment.approvedAt = new Date();
+      order.payment.confirmedBy = user?._id || null;
+      if (order.status === 'pendiente_pago') order.status = 'pagado';
+    }
+    if (paymentStatus === 'reembolsado' && order.status !== 'reembolsado') {
+      order.status = 'reembolsado';
+      await releaseOrderStock(order);
+    }
+  }
+
+  if (internalNotes !== undefined) order.internalNotes = String(internalNotes || '').slice(0, 2000);
+
+  await order.save();
+
+  if (status && status !== previousStatus) sendStatusChange(order).catch(() => {});
+  if (paymentStatus === 'aprobado' && previousPaymentStatus !== 'aprobado') {
+    sendPaymentReceived(order).catch(() => {});
+  }
+
+  return order.toJSON();
+}
+
+async function confirmPaymentByOrderNumber(orderNumber, paymentData = {}) {
+  const order = await Order.findOne({ orderNumber });
+  if (!order) throw new AppError('El pedido no existe.', 404, 'ORDER_NOT_FOUND');
+
+  order.paymentStatus = paymentData.status === 'approved' ? 'aprobado' : 'rechazado';
+  order.payment.paymentId = String(paymentData.id || paymentData.paymentId || '');
+  order.payment.provider = 'mercadopago';
+  if (paymentData.status === 'approved') {
+    order.payment.approvedAt = new Date();
+    if (order.status === 'pendiente_pago') order.status = 'pagado';
+    order.statusHistory.push({ status: 'pagado', note: 'Pago aprobado por Mercado Pago.' });
+  } else {
+    order.statusHistory.push({
+      status: order.status,
+      note: `Pago ${paymentData.status || 'rechazado'} en Mercado Pago.`,
+    });
+  }
+
+  await order.save();
+  if (paymentData.status === 'approved') sendPaymentReceived(order).catch(() => {});
+  return order.toJSON();
+}
+
+async function expirePendingOrders() {
+  const now = new Date();
+  const orders = await Order.find({
+    status: 'pendiente_pago',
+    expiresAt: { $lte: now },
+    stockReserved: true,
+  });
+
+  for (const order of orders) {
+    await releaseOrderStock(order);
+    order.status = 'cancelado';
+    order.cancelledAt = now;
+    order.statusHistory.push({
+      status: 'cancelado',
+      note: 'El pedido expiró sin pago confirmado.',
+    });
+    await order.save();
+  }
+
+  return orders.length;
+}
+
+function paymentLabel(method) {
+  return PAYMENT_LABELS[method] || method;
+}
+
+module.exports = {
+  createOrder,
+  getOrderForCustomer,
+  cancelOrderForCustomer,
+  uploadOrderReceipt,
+  listCustomerOrders,
+  listAdminOrders,
+  getAdminOrder,
+  updateOrderStatus,
+  confirmPaymentByOrderNumber,
+  expirePendingOrders,
+  releaseOrderStock,
+  paymentLabel,
+  PAYMENT_LABELS,
+};

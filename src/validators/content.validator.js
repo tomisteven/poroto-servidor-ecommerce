@@ -1,0 +1,206 @@
+const { z } = require('zod');
+const {
+  BANNER_POSITIONS,
+  HOME_SECTION_TYPES,
+  CONTENT_STATUS,
+} = require('../config/constants');
+
+const optionalString = (max) =>
+  z.preprocess((value) => (value == null ? '' : value), z.string().trim().max(max).optional().default(''));
+
+const optionalNumber = z.preprocess(
+  (value) => (value === '' || value === null || value === undefined ? undefined : value),
+  z.coerce.number().optional()
+);
+
+const nullableDate = z.preprocess(
+  (value) => (value === '' || value === null || value === undefined ? null : value),
+  z.coerce.date().nullable().optional().default(null)
+);
+
+const imageSchema = z
+  .object({
+    url: z.string().trim().optional().default(''),
+    publicId: z.string().trim().min(1),
+    alt: z.string().trim().min(1).max(180),
+  })
+  .passthrough()
+  .nullable()
+  .optional()
+  .default(null);
+
+const seoSchema = z
+  .object({
+    metaTitle: optionalString(70),
+    metaDescription: optionalString(180),
+    canonical: optionalString(500),
+    noindex: z.boolean().optional().default(false),
+  })
+  .optional()
+  .default({});
+
+const bannerSchema = z.object({
+  name: z.string().trim().min(2, 'Ingresá un nombre').max(120),
+  position: z.enum(BANNER_POSITIONS),
+  title: optionalString(180),
+  subtitle: optionalString(240),
+  text: optionalString(1000),
+  imageDesktop: imageSchema,
+  imageMobile: imageSchema,
+  darkOverlay: z.boolean().optional().default(true),
+  buttonText: optionalString(80),
+  buttonColor: optionalString(30),
+  link: optionalString(500),
+  order: z.coerce.number().int().min(0).optional().default(0),
+  rotationSeconds: z.coerce.number().int().min(1).max(60).optional().default(2),
+  isActive: z.boolean().optional().default(true),
+  startsAt: nullableDate,
+  endsAt: nullableDate,
+  popupFrequencyDays: z.coerce.number().int().min(0).optional().default(7),
+  isDismissible: z.boolean().optional().default(true),
+});
+
+const pageSchema = z.object({
+  title: z.string().trim().min(2, 'Ingresá un título').max(180),
+  slug: optionalString(180),
+  excerpt: optionalString(300),
+  content: z.string().max(100000).optional().default(''),
+  draftContent: z.string().max(100000).optional().default(''),
+  coverImage: imageSchema,
+  template: z.enum(['default', 'contact', 'faq', 'legal']).optional().default('default'),
+  status: z.enum(CONTENT_STATUS).optional().default('borrador'),
+  showInFooter: z.boolean().optional().default(true),
+  order: z.coerce.number().int().min(0).optional().default(0),
+  publishedAt: nullableDate,
+  seo: seoSchema,
+});
+
+const postSchema = z.object({
+  title: z.string().trim().min(2, 'Ingresá un título').max(200),
+  slug: optionalString(200),
+  excerpt: optionalString(400),
+  content: z.string().max(100000).optional().default(''),
+  draftContent: z.string().max(100000).optional().default(''),
+  coverImage: imageSchema,
+  categories: z.array(z.string().trim().max(80)).max(10).optional().default([]),
+  tags: z.array(z.string().trim().max(80)).max(20).optional().default([]),
+  author: z.string().trim().regex(/^[a-f0-9]{24}$/i).nullable().optional().default(null),
+  status: z.enum(CONTENT_STATUS).optional().default('borrador'),
+  publishedAt: nullableDate,
+  readingMinutes: z.coerce.number().min(0).optional().default(0),
+  seo: seoSchema,
+});
+
+const faqSchema = z.object({
+  question: z.string().trim().min(3).max(240),
+  answer: z.string().trim().min(3).max(4000),
+  category: optionalString(80),
+  product: z.string().trim().regex(/^[a-f0-9]{24}$/i).nullable().optional().default(null),
+  order: z.coerce.number().int().min(0).optional().default(0),
+  isActive: z.boolean().optional().default(true),
+});
+
+const menuItemSchema = z.object({
+  label: z.string().trim().min(1).max(80),
+  url: optionalString(500),
+  type: z.enum(['link', 'category', 'page', 'group']).optional().default('link'),
+  referenceId: z.string().trim().regex(/^[a-f0-9]{24}$/i).nullable().optional().default(null),
+  order: z.coerce.number().int().min(0).optional().default(0),
+  isActive: z.boolean().optional().default(true),
+  openInNewTab: z.boolean().optional().default(false),
+  children: z.array(z.any()).optional().default([]),
+});
+
+const menuSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  location: z.enum(['header', 'footer', 'quickLinks', 'mobile']),
+  items: z.array(menuItemSchema).max(100).optional().default([]),
+  isActive: z.boolean().optional().default(true),
+});
+
+const redirectSchema = z.object({
+  from: z.string().trim().min(1).max(500),
+  to: z.string().trim().min(1).max(500),
+  statusCode: z.coerce.number().int().refine((value) => [301, 302].includes(value), 'Usá 301 o 302').optional().default(301),
+  isActive: z.boolean().optional().default(true),
+});
+
+const homeSectionSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  type: z.enum(HOME_SECTION_TYPES),
+  isActive: z.boolean().optional().default(true),
+  order: z.coerce.number().int().min(0).optional().default(0),
+  content: z.record(z.string(), z.any()).optional().default({}),
+  draftContent: z.record(z.string(), z.any()).nullable().optional().default(null),
+  status: z.enum(CONTENT_STATUS).optional().default('publicado'),
+  publishedAt: nullableDate,
+});
+
+const couponSchema = z.object({
+  code: z.string().trim().min(2).max(40).transform((value) => value.toUpperCase()),
+  description: optionalString(300),
+  type: z.enum(['percent', 'fixed']),
+  value: z.coerce.number().min(0),
+  minPurchase: z.coerce.number().min(0).optional().default(0),
+  maxUses: z.coerce.number().int().min(0).optional().default(0),
+  perUserLimit: z.coerce.number().int().min(0).optional().default(0),
+  startsAt: nullableDate,
+  endsAt: nullableDate,
+  appliesTo: z.enum(['all', 'categories', 'products']).optional().default('all'),
+  categories: z.array(z.string().trim().regex(/^[a-f0-9]{24}$/i)).optional().default([]),
+  products: z.array(z.string().trim().regex(/^[a-f0-9]{24}$/i)).optional().default([]),
+  isActive: z.boolean().optional().default(true),
+});
+
+const siteSettingsSchema = z.object({
+  business: z.record(z.string(), z.any()).optional(),
+  shipping: z.record(z.string(), z.any()).optional(),
+  payments: z.record(z.string(), z.any()).optional(),
+  checkout: z.record(z.string(), z.any()).optional(),
+  bulk: z.record(z.string(), z.any()).optional(),
+  emails: z.array(z.record(z.string(), z.any())).optional(),
+  seo: z.record(z.string(), z.any()).optional(),
+  maintenance: z.record(z.string(), z.any()).optional(),
+  whatsapp: z.record(z.string(), z.any()).optional(),
+  globalTexts: z.record(z.string(), z.any()).optional(),
+});
+
+const contentGenerationSchema = z
+  .object({
+    kind: z.enum(['page', 'post']).default('post'),
+    title: optionalString(200),
+    prompt: optionalString(2000),
+    imageUrl: optionalString(2000),
+  })
+  .refine((data) => data.title || data.prompt, {
+    message: 'Escribí un título o instrucciones para generar el contenido.',
+    path: ['prompt'],
+  });
+
+const themeSettingsSchema = z.object({
+  logoLight: imageSchema,
+  logoDark: imageSchema,
+  favicon: imageSchema,
+  ogImage: imageSchema,
+  colors: z.record(z.string(), z.string()).optional(),
+  fonts: z.record(z.string(), z.string()).optional(),
+  radius: z.record(z.string(), z.string()).optional(),
+  buttons: z.record(z.string(), z.any()).optional(),
+  cards: z.record(z.string(), z.any()).optional(),
+  animations: z.record(z.string(), z.any()).optional(),
+});
+
+module.exports = {
+  bannerSchema,
+  pageSchema,
+  postSchema,
+  faqSchema,
+  menuSchema,
+  redirectSchema,
+  homeSectionSchema,
+  couponSchema,
+  siteSettingsSchema,
+  themeSettingsSchema,
+  contentGenerationSchema,
+  optionalNumber,
+};

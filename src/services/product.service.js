@@ -1,0 +1,468 @@
+const Product = require('../models/Product');
+const Category = require('../models/Category');
+const Brand = require('../models/Brand');
+const Tag = require('../models/Tag');
+const MediaAsset = require('../models/MediaAsset');
+const AppError = require('../utils/AppError');
+const cleanHtml = require('../utils/sanitizeHtml');
+const { uniqueSlug } = require('../utils/slug');
+const { parsePagination, buildPagination } = require('../utils/pagination');
+const { resolveImages } = require('./media.service');
+const { revalidate } = require('./revalidate.service');
+const { PRODUCT_TYPES, PRODUCT_STATUS } = require('../config/constants');
+
+function escapeRegex(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function serializeProduct(document) {
+  const result = {
+    ...document,
+    id: document._id.toString(),
+  };
+
+  delete result._id;
+
+  result.category =
+    document.category && document.category._id
+      ? {
+          id: document.category._id.toString(),
+          name: document.category.name,
+          slug: document.category.slug,
+        }
+      : null;
+
+  result.brand =
+    document.brand && document.brand._id
+      ? {
+          id: document.brand._id.toString(),
+          name: document.brand.name,
+          slug: document.brand.slug,
+        }
+      : null;
+
+  result.tags = (document.tags || []).map((tag) => {
+    if (tag && tag._id) {
+      return {
+        id: tag._id.toString(),
+        name: tag.name,
+        slug: tag.slug,
+        color: tag.color,
+      };
+    }
+
+    return { id: String(tag) };
+  });
+
+  result.images = (document.images || []).map((image) => ({
+    ...image,
+    id: image._id ? image._id.toString() : image.publicId,
+  }));
+
+  result.relatedProducts = (document.relatedProducts || []).map((id) => String(id));
+
+  return result;
+}
+
+function buildFilter(query = {}) {
+  const filter = {};
+  const conditions = [];
+  const search = String(query.search || '').trim();
+
+  if (search) {
+    const escaped = escapeRegex(search);
+    conditions.push({
+      $or: [
+        { name: { $regex: escaped, $options: 'i' } },
+        { shortDescription: { $regex: escaped, $options: 'i' } },
+        { sku: { $regex: escaped, $options: 'i' } },
+      ],
+    });
+  }
+
+  if (query.status && PRODUCT_STATUS.includes(query.status)) filter.status = query.status;
+  if (query.type && Object.values(PRODUCT_TYPES).includes(query.type)) filter.type = query.type;
+  if (query.category) filter.category = query.category;
+  if (query.brand) filter.brand = query.brand;
+  if (query.tag) filter.tags = query.tag;
+  if (query.featured === 'true') filter.isFeatured = true;
+
+  if (query.lowStock === 'true') {
+    filter.status = { $ne: 'archivado' };
+    conditions.push({
+      $or: [
+        {
+          type: PRODUCT_TYPES.UNIT,
+          $expr: { $lte: ['$stock', '$minStock'] },
+        },
+        {
+          type: PRODUCT_TYPES.BULK,
+          $expr: { $lte: ['$stockKg', '$minStockKg'] },
+        },
+      ],
+    });
+  }
+
+  if (conditions.length > 0) filter.$and = conditions;
+
+  return filter;
+}
+
+function buildSort(query = {}) {
+  const sortMap = {
+    name: { name: 1 },
+    '-name': { name: -1 },
+    recent: { createdAt: -1 },
+    oldest: { createdAt: 1 },
+    order: { order: 1, name: 1 },
+  };
+
+  return sortMap[query.sort] || sortMap.order;
+}
+
+async function listProducts(query = {}) {
+  const { page, limit, skip } = parsePagination(query, { defaultLimit: 20, maxLimit: 100 });
+  const filter = buildFilter(query);
+
+  const [items, total] = await Promise.all([
+    Product.find(filter)
+      .populate('category', 'name slug')
+      .populate('brand', 'name slug')
+      .populate('tags', 'name slug color')
+      .sort(buildSort(query))
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    Product.countDocuments(filter),
+  ]);
+
+  return {
+    items: items.map(serializeProduct),
+    pagination: buildPagination(total, page, limit),
+  };
+}
+
+async function getProduct(id) {
+  const product = await Product.findById(id)
+    .populate('category', 'name slug')
+    .populate('brand', 'name slug')
+    .populate('tags', 'name slug color')
+    .lean();
+
+  if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
+  return serializeProduct(product);
+}
+
+async function prepareProductData(data, existing = null) {
+  const prepared = { ...data };
+
+  prepared.description = cleanHtml(data.description);
+  prepared.shortDescription = String(data.shortDescription || '').trim();
+  prepared.tags = [...new Set((data.tags || []).map((tag) => String(tag)))];
+  prepared.relatedProducts = [...new Set((data.relatedProducts || []).map((id) => String(id)))].filter(
+    (id) => !existing || id !== existing._id.toString()
+  );
+  prepared.images = await resolveImages(data.images || []);
+
+  if (data.slug) {
+    prepared.slug = await uniqueSlug(Product, data.slug, existing?._id);
+  } else if (!existing) {
+    prepared.slug = await uniqueSlug(Product, data.name);
+  } else {
+    delete prepared.slug;
+  }
+
+  if (data.type === PRODUCT_TYPES.BULK) {
+    prepared.price = undefined;
+    prepared.offerPrice = null;
+    prepared.offerStartsAt = null;
+    prepared.offerEndsAt = null;
+  } else {
+    prepared.pricePerKg = undefined;
+  }
+
+  return prepared;
+}
+
+async function createProduct(data) {
+  const prepared = await prepareProductData(data);
+  const product = await Product.create(prepared);
+  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+
+  return getProduct(product._id);
+}
+
+async function updateProduct(id, data) {
+  const product = await Product.findById(id);
+  if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
+
+  const prepared = await prepareProductData(data, product);
+  product.set(prepared);
+  await product.save();
+  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+
+  return getProduct(product._id);
+}
+
+async function updateStock(id, data) {
+  const product = await Product.findById(id);
+  if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
+
+  if (data.stock !== undefined) product.stock = data.stock;
+  if (data.stockKg !== undefined) product.stockKg = data.stockKg;
+  await product.save();
+  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+
+  return getProduct(product._id);
+}
+
+async function archiveProduct(id) {
+  const product = await Product.findById(id);
+  if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
+
+  product.status = 'archivado';
+  await product.save();
+  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+
+  return getProduct(product._id);
+}
+
+const BULK_PRODUCT_ACTIONS = {
+  publish: { status: 'activo' },
+  draft: { status: 'borrador' },
+  archive: { status: 'archivado' },
+  feature: { isFeatured: true },
+  unfeature: { isFeatured: false },
+};
+
+async function duplicateProduct(id) {
+  const source = await Product.findById(id).lean();
+  if (!source) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
+
+  const copy = await Product.create({
+    name: `${source.name} (copia)`.slice(0, 180),
+    slug: await uniqueSlug(Product, `${source.name} copia`),
+    shortDescription: source.shortDescription,
+    description: source.description,
+    category: source.category,
+    brand: source.brand,
+    tags: source.tags,
+    species: source.species,
+    stage: source.stage,
+    breedSize: source.breedSize,
+    images: (source.images || []).map(({ _id, ...image }) => image),
+    type: source.type,
+    price: source.price,
+    offerPrice: source.offerPrice,
+    offerStartsAt: source.offerStartsAt,
+    offerEndsAt: source.offerEndsAt,
+    pricePerKg: source.pricePerKg,
+    stock: 0,
+    stockKg: 0,
+    minStock: source.minStock,
+    minStockKg: source.minStockKg,
+    bulkMinKg: source.bulkMinKg,
+    bulkStepKg: source.bulkStepKg,
+    bulkMinAmount: source.bulkMinAmount,
+    weightKg: source.weightKg,
+    status: 'borrador',
+    isFeatured: false,
+    order: source.order,
+    salesCount: 0,
+    variantGroup: source.variantGroup,
+    relatedProducts: source.relatedProducts,
+    faqs: (source.faqs || []).map(({ _id, ...faq }) => faq),
+    seo: { ...(source.seo || {}), canonical: '' },
+  });
+
+  revalidate(['products', 'home'], ['/', '/productos']).catch(() => {});
+  return getProduct(copy._id);
+}
+
+async function deleteProduct(id) {
+  const product = await Product.findById(id).select('_id name slug').lean();
+  if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
+
+  await Product.updateMany(
+    { relatedProducts: product._id },
+    { $pull: { relatedProducts: product._id } }
+  );
+  await Product.deleteOne({ _id: product._id });
+
+  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+
+  return { id: product._id.toString(), name: product.name, slug: product.slug };
+}
+
+async function bulkUpdateProducts({ ids, action, categoryId, brandId, tagId, percent }) {
+  const uniqueIds = [...new Set((ids || []).map((id) => String(id)))];
+  const products = await Product.find({ _id: { $in: uniqueIds } })
+    .select('_id slug type price offerPrice pricePerKg')
+    .lean();
+
+  if (!products.length) {
+    throw new AppError('No se encontraron productos para actualizar.', 404, 'PRODUCTS_NOT_FOUND');
+  }
+
+  const productIds = products.map((product) => product._id);
+  let modified = 0;
+
+  if (action === 'delete') {
+    await Product.updateMany(
+      { relatedProducts: { $in: productIds } },
+      { $pull: { relatedProducts: { $in: productIds } } }
+    );
+    const result = await Product.deleteMany({ _id: { $in: productIds } });
+    modified = result.deletedCount;
+  } else if (BULK_PRODUCT_ACTIONS[action]) {
+    const result = await Product.updateMany(
+      { _id: { $in: productIds } },
+      { $set: BULK_PRODUCT_ACTIONS[action] }
+    );
+    modified = result.modifiedCount;
+  } else if (action === 'setCategory' || action === 'setBrand') {
+    const field = action === 'setCategory' ? 'category' : 'brand';
+    const value = action === 'setCategory' ? categoryId : brandId;
+    const Model = action === 'setCategory' ? Category : Brand;
+
+    if (value) {
+      const exists = await Model.exists({ _id: value });
+      if (!exists) {
+        throw new AppError(
+          action === 'setCategory' ? 'La categoría no existe.' : 'La marca no existe.',
+          422,
+          'INVALID_BULK_TARGET'
+        );
+      }
+    }
+
+    const result = await Product.updateMany(
+      { _id: { $in: productIds } },
+      { $set: { [field]: value || null } }
+    );
+    modified = result.modifiedCount;
+  } else if (action === 'tagAdd' || action === 'tagRemove') {
+    const tag = await Tag.findById(tagId).select('_id').lean();
+    if (!tag) throw new AppError('La etiqueta no existe.', 422, 'INVALID_BULK_TARGET');
+
+    const result = await Product.updateMany(
+      { _id: { $in: productIds } },
+      action === 'tagAdd' ? { $addToSet: { tags: tag._id } } : { $pull: { tags: tag._id } }
+    );
+    modified = result.modifiedCount;
+  } else if (action === 'price') {
+    const factor = 1 + Number(percent) / 100;
+    const operations = products.map((product) => {
+      const update = {};
+
+      if (product.type === PRODUCT_TYPES.BULK) {
+        update.pricePerKg = Math.max(0, Math.round(Number(product.pricePerKg) * factor));
+      } else {
+        update.price = Math.max(0, Math.round(Number(product.price) * factor));
+        if (product.offerPrice != null) {
+          update.offerPrice = Math.min(
+            update.price,
+            Math.max(0, Math.round(Number(product.offerPrice) * factor))
+          );
+        }
+      }
+
+      return { updateOne: { filter: { _id: product._id }, update: { $set: update } } };
+    });
+
+    const result = await Product.bulkWrite(operations);
+    modified = result.modifiedCount;
+  } else {
+    throw new AppError('La acción masiva no es válida.', 422, 'INVALID_BULK_ACTION');
+  }
+
+  const tagsToRevalidate = ['products', 'home'];
+  if (action === 'setCategory') tagsToRevalidate.push('categories', 'navigation');
+  if (action === 'setBrand') tagsToRevalidate.push('brands');
+  if (action === 'tagAdd' || action === 'tagRemove') tagsToRevalidate.push('tags');
+
+  revalidate(
+    tagsToRevalidate,
+    ['/', '/productos', ...products.map((product) => `/producto/${product.slug}`)]
+  ).catch(() => {});
+
+  return {
+    action,
+    requested: uniqueIds.length,
+    found: products.length,
+    modified,
+  };
+}
+
+async function getCatalogSummary() {
+  const lowStockFilter = {
+    status: { $ne: 'archivado' },
+    $or: [
+      { type: PRODUCT_TYPES.UNIT, $expr: { $lte: ['$stock', '$minStock'] } },
+      { type: PRODUCT_TYPES.BULK, $expr: { $lte: ['$stockKg', '$minStockKg'] } },
+    ],
+  };
+
+  const [
+    totalProducts,
+    activeProducts,
+    draftProducts,
+    archivedProducts,
+    lowStockProducts,
+    outOfStockProducts,
+    featuredProducts,
+    totalCategories,
+    totalBrands,
+    totalTags,
+    totalMedia,
+  ] = await Promise.all([
+    Product.countDocuments(),
+    Product.countDocuments({ status: 'activo' }),
+    Product.countDocuments({ status: 'borrador' }),
+    Product.countDocuments({ status: 'archivado' }),
+    Product.countDocuments(lowStockFilter),
+    Product.countDocuments({
+      status: { $ne: 'archivado' },
+      $or: [
+        { type: PRODUCT_TYPES.UNIT, stock: { $lte: 0 } },
+        { type: PRODUCT_TYPES.BULK, stockKg: { $lte: 0 } },
+      ],
+    }),
+    Product.countDocuments({ isFeatured: true, status: { $ne: 'archivado' } }),
+    Category.countDocuments(),
+    Brand.countDocuments(),
+    Tag.countDocuments(),
+    MediaAsset.countDocuments(),
+  ]);
+
+  return {
+    products: {
+      total: totalProducts,
+      active: activeProducts,
+      draft: draftProducts,
+      archived: archivedProducts,
+      lowStock: lowStockProducts,
+      outOfStock: outOfStockProducts,
+      featured: featuredProducts,
+    },
+    categories: totalCategories,
+    brands: totalBrands,
+    tags: totalTags,
+    media: totalMedia,
+  };
+}
+
+module.exports = {
+  listProducts,
+  getProduct,
+  createProduct,
+  updateProduct,
+  updateStock,
+  archiveProduct,
+  duplicateProduct,
+  deleteProduct,
+  bulkUpdateProducts,
+  getCatalogSummary,
+  serializeProduct,
+  buildFilter,
+};

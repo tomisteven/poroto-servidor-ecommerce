@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm install --omit=dev",
+  "crons": [
+    {
+      "path": "/api/internal/cron/orders",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/internal/cron/subscriptions",
+      "schedule": "0 11 * * *"
+    }
+  ]
+}

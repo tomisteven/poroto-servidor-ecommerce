@@ -1,0 +1,68 @@
+const express = require('express');
+const storefrontController = require('../controllers/storefront.controller');
+const orderController = require('../controllers/order.controller');
+const validate = require('../middlewares/validate');
+const { optionalAuth } = require('../middlewares/optionalAuth');
+const upload = require('../middlewares/upload');
+const { checkoutLimiter, uploadLimiter } = require('../middlewares/rateLimit');
+const {
+  orderSchema,
+  shippingQuoteSchema,
+  couponValidateSchema,
+  contactSchema,
+  newsletterSchema,
+} = require('../validators/order.validator');
+const { customSubscriptionSchema } = require('../validators/subscription.validator');
+
+const router = express.Router();
+
+router.get('/home', storefrontController.home);
+router.get('/products', storefrontController.products);
+router.get('/products/:slug', storefrontController.product);
+router.get('/categories', storefrontController.categories);
+router.get('/categories/:slug', storefrontController.category);
+router.get('/brands', storefrontController.brands);
+router.get('/brands/:slug', storefrontController.brand);
+router.get('/banners', storefrontController.banners);
+router.get('/pages/:slug', storefrontController.page);
+router.get('/posts', storefrontController.posts);
+router.get('/posts/:slug', storefrontController.post);
+router.get('/faqs', storefrontController.faqs);
+router.get('/search', storefrontController.search);
+router.get('/sitemap', storefrontController.sitemap);
+router.get('/redirects', storefrontController.redirects);
+router.get('/settings', storefrontController.settings);
+router.get('/subscriptions', storefrontController.subscriptions);
+router.get('/subscriptions/custom', storefrontController.customSubscriptionPlan);
+router.get('/subscriptions/catalog', storefrontController.subscriptionCatalog);
+router.post(
+  '/subscriptions/custom',
+  checkoutLimiter,
+  optionalAuth,
+  validate(customSubscriptionSchema),
+  storefrontController.createCustomSubscription
+);
+
+router.get('/shipping/reverse-geocode', storefrontController.reverseGeocode);
+router.post('/shipping/quote', validate(shippingQuoteSchema), storefrontController.shippingQuote);
+router.post('/coupons/validate', validate(couponValidateSchema), storefrontController.validateCoupon);
+router.post('/contact', checkoutLimiter, validate(contactSchema), storefrontController.contact);
+router.post('/newsletter', checkoutLimiter, validate(newsletterSchema), storefrontController.newsletter);
+
+router.post('/orders', checkoutLimiter, optionalAuth, validate(orderSchema), orderController.create);
+router.get('/orders/:orderNumber', optionalAuth, orderController.get);
+router.post(
+  '/orders/:orderNumber/cancel',
+  checkoutLimiter,
+  optionalAuth,
+  orderController.cancel
+);
+router.post(
+  '/orders/:orderNumber/receipt',
+  uploadLimiter,
+  optionalAuth,
+  upload.single('file'),
+  orderController.uploadReceipt
+);
+
+module.exports = router;

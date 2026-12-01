@@ -1,0 +1,194 @@
+const crypto = require('crypto');
+const User = require('../models/User');
+const AppError = require('../utils/AppError');
+const env = require('../config/env');
+const {
+  hashToken,
+  verifyRefreshToken,
+  issueSession,
+} = require('../utils/tokens');
+const { logAudit } = require('./audit.service');
+const { sendPasswordReset } = require('./email.service');
+
+function sanitizeUser(user) {
+  if (user && typeof user.toSafeJSON === 'function') {
+    return user.toSafeJSON();
+  }
+  return user;
+}
+
+async function register({ name, email, password, phone }, req) {
+  const normalizedEmail = email.toLowerCase().trim();
+  const existing = await User.findOne({ email: normalizedEmail });
+
+  if (existing) {
+    throw new AppError('Ya existe una cuenta con ese email.', 409, 'EMAIL_IN_USE');
+  }
+
+  const user = await User.create({
+    name,
+    email: normalizedEmail,
+    password,
+    phone: phone || '',
+    role: 'customer',
+  });
+
+  const tokens = await issueSession(user, req);
+
+  await logAudit({
+    req,
+    user,
+    action: 'register',
+    moduleName: 'auth',
+    entity: 'User',
+    entityId: user._id,
+  });
+
+  return { user: sanitizeUser(user), tokens };
+}
+
+async function login({ email, password }, req) {
+  const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+password');
+
+  if (!user || !(await user.comparePassword(password))) {
+    throw new AppError('Email o contraseña incorrectos.', 401, 'INVALID_CREDENTIALS');
+  }
+
+  if (user.isBlocked) {
+    throw new AppError(
+      'Tu cuenta está bloqueada. Contactanos por WhatsApp para más información.',
+      403,
+      'USER_BLOCKED'
+    );
+  }
+
+  user.lastLoginAt = new Date();
+  const tokens = await issueSession(user, req);
+
+  await logAudit({
+    req,
+    user,
+    action: 'login',
+    moduleName: 'auth',
+    entity: 'User',
+    entityId: user._id,
+  });
+
+  return { user: sanitizeUser(user), tokens };
+}
+
+async function refresh(refreshToken, req) {
+  if (!refreshToken) {
+    throw new AppError('No hay una sesión activa.', 401, 'NO_REFRESH_TOKEN');
+  }
+
+  const payload = verifyRefreshToken(refreshToken);
+  const user = await User.findById(payload.sub);
+
+  if (!user) {
+    throw new AppError('La cuenta ya no existe.', 401, 'USER_NOT_FOUND');
+  }
+
+  if (user.isBlocked) {
+    throw new AppError('Tu cuenta está bloqueada.', 403, 'USER_BLOCKED');
+  }
+
+  const tokenHash = hashToken(refreshToken);
+  const now = new Date();
+  const storedToken = user.refreshTokens.find(
+    (entry) => entry.tokenHash === tokenHash && entry.expiresAt > now
+  );
+
+  if (!storedToken) {
+    // Posible reutilización de un refresh token: se revocan todas las sesiones.
+    user.refreshTokens = [];
+    await user.save();
+    throw new AppError('Sesión inválida. Volvé a iniciar sesión.', 401, 'REFRESH_REUSE');
+  }
+
+  user.refreshTokens = user.refreshTokens.filter(
+    (entry) => entry.tokenHash !== tokenHash && entry.expiresAt > now
+  );
+
+  const tokens = await issueSession(user, req);
+
+  return { user: sanitizeUser(user), tokens };
+}
+
+async function logout(refreshToken) {
+  if (!refreshToken) return;
+
+  try {
+    const payload = verifyRefreshToken(refreshToken);
+    const user = await User.findById(payload.sub);
+
+    if (user) {
+      const tokenHash = hashToken(refreshToken);
+      user.refreshTokens = user.refreshTokens.filter(
+        (entry) => entry.tokenHash !== tokenHash
+      );
+      await user.save();
+    }
+  } catch (error) {
+    // Un token inválido o vencido no debe impedir cerrar sesión.
+  }
+}
+
+async function forgotPassword(email) {
+  const user = await User.findOne({ email: email.toLowerCase().trim() });
+  const genericMessage =
+    'Si el email está registrado, vas a recibir un enlace para restablecer tu contraseña.';
+
+  if (!user) {
+    return { message: genericMessage };
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  user.passwordResetTokenHash = hashToken(rawToken);
+  user.passwordResetExpires = new Date(Date.now() + 60 * 60 * 1000);
+  await user.save();
+
+  await sendPasswordReset({ to: user.email, name: user.name, token: rawToken }).catch(() => {});
+
+  // El token sólo se devuelve en desarrollo para poder probar el flujo.
+  if (env.NODE_ENV !== 'production') {
+    return { message: genericMessage, resetToken: rawToken };
+  }
+
+  return { message: genericMessage };
+}
+
+async function resetPassword({ token, password }) {
+  const tokenHash = hashToken(token);
+
+  const user = await User.findOne({
+    passwordResetTokenHash: tokenHash,
+    passwordResetExpires: { $gt: new Date() },
+  }).select('+password +passwordResetTokenHash +passwordResetExpires');
+
+  if (!user) {
+    throw new AppError(
+      'El enlace para restablecer la contraseña es inválido o expiró.',
+      400,
+      'INVALID_RESET_TOKEN'
+    );
+  }
+
+  user.password = password;
+  user.passwordResetTokenHash = undefined;
+  user.passwordResetExpires = undefined;
+  user.refreshTokens = [];
+  await user.save();
+
+  return { message: 'Tu contraseña se actualizó correctamente.' };
+}
+
+module.exports = {
+  register,
+  login,
+  refresh,
+  logout,
+  forgotPassword,
+  resetPassword,
+  sanitizeUser,
+};

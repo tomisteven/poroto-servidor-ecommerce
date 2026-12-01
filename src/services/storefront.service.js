@@ -1,0 +1,955 @@
+const mongoose = require('mongoose');
+const Product = require('../models/Product');
+const Category = require('../models/Category');
+const Brand = require('../models/Brand');
+const Tag = require('../models/Tag');
+const Banner = require('../models/Banner');
+const HomeSection = require('../models/HomeSection');
+const Page = require('../models/Page');
+const Post = require('../models/Post');
+const Faq = require('../models/Faq');
+const SiteSettings = require('../models/SiteSettings');
+const Redirect = require('../models/Redirect');
+const { listPlans } = require('./subscriptionPlan.service');
+const AppError = require('../utils/AppError');
+const { parsePagination, buildPagination } = require('../utils/pagination');
+const { PRODUCT_TYPES } = require('../config/constants');
+
+function escapeRegex(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function activeDateFilter(now = new Date()) {
+  return {
+    $and: [
+      { $or: [{ startsAt: null }, { startsAt: { $lte: now } }] },
+      { $or: [{ endsAt: null }, { endsAt: { $gte: now } }] },
+    ],
+  };
+}
+
+function publicImage(image) {
+  if (!image || !image.url) return null;
+  return {
+    url: image.url,
+    publicId: image.publicId,
+    alt: image.alt,
+    width: image.width,
+    height: image.height,
+  };
+}
+
+function effectiveOffer(product, now = new Date()) {
+  if (product.offerPrice == null) return false;
+  if (product.offerStartsAt && new Date(product.offerStartsAt) > now) return false;
+  if (product.offerEndsAt && new Date(product.offerEndsAt) < now) return false;
+  if (product.type !== PRODUCT_TYPES.UNIT) return false;
+  return Number(product.offerPrice) > 0 && Number(product.offerPrice) < Number(product.price);
+}
+
+function serializeProduct(product, now = new Date()) {
+  if (!product) return null;
+
+  const category = product.category && product.category._id
+    ? {
+        id: product.category._id.toString(),
+        name: product.category.name,
+        slug: product.category.slug,
+      }
+    : product.category
+      ? { id: product.category.toString() }
+      : null;
+
+  const brand = product.brand && product.brand._id
+    ? {
+        id: product.brand._id.toString(),
+        name: product.brand.name,
+        slug: product.brand.slug,
+        logo: publicImage(product.brand.logo),
+      }
+    : product.brand
+      ? { id: product.brand.toString() }
+      : null;
+
+  const tags = (product.tags || []).map((tag) =>
+    tag && tag._id
+      ? { id: tag._id.toString(), name: tag.name, slug: tag.slug, color: tag.color }
+      : { id: String(tag) }
+  );
+
+  const images = (product.images || [])
+    .map((image, index) => ({ ...publicImage(image), order: image.order ?? index, isPrimary: image.isPrimary }))
+    .filter(Boolean)
+    .sort((a, b) => a.order - b.order);
+
+  const onOffer = effectiveOffer(product, now);
+  const price = product.type === PRODUCT_TYPES.BULK ? product.pricePerKg : product.price;
+  const effectivePrice = onOffer ? product.offerPrice : price;
+  const stock = product.type === PRODUCT_TYPES.BULK ? product.stockKg : product.stock;
+  const derivedPricePerKg =
+    Number(product.pricePerKg) > 0
+      ? Number(product.pricePerKg)
+      : Number(product.weightKg) > 0 && Number(product.price) > 0
+        ? Math.round(Number(product.price) / Number(product.weightKg))
+        : 0;
+
+  return {
+    id: product._id.toString(),
+    name: product.name,
+    slug: product.slug,
+    shortDescription: product.shortDescription || '',
+    description: product.description || '',
+    type: product.type,
+    species: product.species,
+    stage: product.stage,
+    breedSize: product.breedSize,
+    category,
+    brand,
+    tags,
+    images,
+    image: images.find((image) => image.isPrimary) || images[0] || null,
+    price,
+    offerPrice: onOffer ? product.offerPrice : null,
+    onOffer,
+    pricePerKg:
+      product.type === PRODUCT_TYPES.BULK
+        ? product.pricePerKg
+        : product.saleByKg
+          ? derivedPricePerKg
+          : null,
+    saleByKg: product.type === PRODUCT_TYPES.BULK || Boolean(product.saleByKg),
+    effectivePrice,
+    stock,
+    stockKg: product.stockKg || 0,
+    inStock: stock > 0,
+    bulkMinKg: product.bulkMinKg,
+    bulkStepKg: product.bulkStepKg,
+    bulkMinAmount: product.bulkMinAmount,
+    weightKg: product.weightKg || 0,
+    sku: product.sku || '',
+    isFeatured: Boolean(product.isFeatured),
+    variantGroup: product.variantGroup || '',
+    faqs: product.faqs || [],
+    seo: product.seo || {},
+  };
+}
+
+async function getCategoryDescendantIds(categoryId) {
+  const children = await Category.find({ parent: categoryId, isActive: true }).select('_id').lean();
+  const ids = children.map((child) => child._id);
+
+  for (const child of children) {
+    ids.push(...(await getCategoryDescendantIds(child._id)));
+  }
+
+  return ids;
+}
+
+async function resolveCategoryFilter(categorySlug) {
+  if (!categorySlug) return null;
+  const category = await Category.findOne({ slug: categorySlug, isActive: true }).select('_id').lean();
+  if (!category) throw new AppError('La categoría no existe.', 404, 'CATEGORY_NOT_FOUND');
+  const descendants = await getCategoryDescendantIds(category._id);
+  return [category._id, ...descendants];
+}
+
+async function resolveReference(Model, slug, code) {
+  if (!slug) return null;
+  const document = await Model.findOne({ slug, isActive: true }).select('_id').lean();
+  if (!document) throw new AppError('El filtro seleccionado no existe.', 404, code);
+  return document._id;
+}
+
+function buildProductMatch(query, categoryIds, brandId, tagId) {
+  const match = { status: 'activo' };
+  const conditions = [];
+  const search = String(query.search || '').trim();
+
+  if (categoryIds) match.category = { $in: categoryIds };
+  if (brandId) match.brand = brandId;
+  if (tagId) match.tags = tagId;
+
+  if (['perro', 'gato', 'otros'].includes(query.species)) match.species = query.species;
+  if (['cachorro', 'adulto', 'senior', 'todas'].includes(query.stage)) match.stage = query.stage;
+  if (['pequeno', 'mediano', 'grande', 'todas'].includes(query.breedSize)) {
+    match.breedSize = query.breedSize;
+  }
+  if (['unit', 'bulk'].includes(query.type)) match.type = query.type;
+  if (query.featured === 'true') match.isFeatured = true;
+
+  if (search) {
+    const escaped = escapeRegex(search);
+    conditions.push({
+      $or: [
+        { name: { $regex: escaped, $options: 'i' } },
+        { shortDescription: { $regex: escaped, $options: 'i' } },
+        { description: { $regex: escaped, $options: 'i' } },
+        { sku: { $regex: escaped, $options: 'i' } },
+      ],
+    });
+  }
+
+  if (conditions.length) match.$and = conditions;
+  return match;
+}
+
+function buildProductPipeline(match, query) {
+  const now = new Date();
+  const pipeline = [
+    { $match: match },
+    {
+      $addFields: {
+        effectivePrice: {
+          $cond: [
+            { $eq: ['$type', 'bulk'] },
+            '$pricePerKg',
+            {
+              $cond: [
+                {
+                  $and: [
+                    { $ne: ['$offerPrice', null] },
+                    { $lt: ['$offerPrice', '$price'] },
+                    { $gt: ['$offerPrice', 0] },
+                    { $or: [{ $eq: ['$offerStartsAt', null] }, { $lte: ['$offerStartsAt', now] }] },
+                    { $or: [{ $eq: ['$offerEndsAt', null] }, { $gte: ['$offerEndsAt', now] }] },
+                  ],
+                },
+                '$offerPrice',
+                '$price',
+              ],
+            },
+          ],
+        },
+        availableStock: {
+          $cond: [{ $eq: ['$type', 'bulk'] }, '$stockKg', '$stock'],
+        },
+      },
+    },
+  ];
+
+  const minPrice = Number(query.minPrice);
+  const maxPrice = Number(query.maxPrice);
+  const priceMatch = {};
+  if (Number.isFinite(minPrice)) priceMatch.$gte = minPrice;
+  if (Number.isFinite(maxPrice)) priceMatch.$lte = maxPrice;
+  if (Object.keys(priceMatch).length) pipeline.push({ $match: { effectivePrice: priceMatch } });
+
+  if (query.inStock === 'true') pipeline.push({ $match: { availableStock: { $gt: 0 } } });
+  if (query.offers === 'true') {
+    pipeline.push({
+      $match: {
+        type: 'unit',
+        offerPrice: { $ne: null },
+        price: { $gt: 0 },
+        $expr: { $lt: ['$offerPrice', '$price'] },
+        $or: [{ offerStartsAt: null }, { offerStartsAt: { $lte: now } }],
+        $and: [{ $or: [{ offerEndsAt: null }, { offerEndsAt: { $gte: now } }] }],
+      },
+    });
+  }
+
+  const sortMap = {
+    relevance: { isFeatured: -1, order: 1, name: 1 },
+    recent: { createdAt: -1 },
+    'price-asc': { effectivePrice: 1, name: 1 },
+    'price-desc': { effectivePrice: -1, name: 1 },
+    name: { name: 1 },
+    order: { order: 1, name: 1 },
+  };
+
+  return { pipeline, sort: sortMap[query.sort] || sortMap.order };
+}
+
+async function listProducts(query = {}) {
+  const { page, limit, skip } = parsePagination(query, { defaultLimit: 24, maxLimit: 60 });
+  const categoryIds = await resolveCategoryFilter(query.category);
+  const brandId = await resolveReference(Brand, query.brand, 'BRAND_NOT_FOUND');
+  const tagId = await resolveReference(Tag, query.tag, 'TAG_NOT_FOUND');
+  const match = buildProductMatch(query, categoryIds, brandId, tagId);
+  const { pipeline, sort } = buildProductPipeline(match, query);
+
+  const [result] = await Product.aggregate([
+    ...pipeline,
+    { $sort: sort },
+    {
+      $facet: {
+        items: [{ $skip: skip }, { $limit: limit }, { $project: { _id: 1 } }],
+        total: [{ $count: 'count' }],
+      },
+    },
+  ]);
+
+  const ids = (result?.items || []).map((item) => item._id);
+  const total = result?.total?.[0]?.count || 0;
+  const documents = ids.length
+    ? await Product.find({ _id: { $in: ids } })
+        .populate('category', 'name slug')
+        .populate('brand', 'name slug logo')
+        .populate('tags', 'name slug color')
+        .lean()
+    : [];
+
+  const byId = new Map(documents.map((document) => [document._id.toString(), document]));
+  const items = ids.map((id) => serializeProduct(byId.get(id.toString()))).filter(Boolean);
+
+  return { items, pagination: buildPagination(total, page, limit) };
+}
+
+async function findFallbackRelatedProducts(product, limit = 4) {
+  const found = [];
+  const excludedIds = () => [product._id, ...found.map((item) => item._id)];
+
+  const load = async (filter) => {
+    if (found.length >= limit) return;
+
+    const products = await Product.find(
+      availableProductsFilter({
+        ...filter,
+        _id: { $nin: excludedIds() },
+      })
+    )
+      .populate('category', 'name slug')
+      .populate('brand', 'name slug logo')
+      .populate('tags', 'name slug color')
+      .sort('-isFeatured -salesCount -stock createdAt')
+      .limit(limit - found.length)
+      .lean();
+
+    found.push(...products);
+  };
+
+  const brandId = product.brand?._id || product.brand;
+  const categoryId = product.category?._id || product.category;
+
+  if (brandId) await load({ brand: brandId });
+  if (found.length < limit && categoryId) await load({ category: categoryId });
+
+  return found.slice(0, limit).map((item) => serializeProduct(item));
+}
+
+async function getProductBySlug(slug) {
+  const product = await Product.findOne({ slug, status: 'activo' })
+    .populate('category', 'name slug parent')
+    .populate('brand', 'name slug logo')
+    .populate('tags', 'name slug color')
+    .populate({ path: 'relatedProducts', match: { status: 'activo' } })
+    .lean();
+
+  if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
+
+  let related = (product.relatedProducts || []).map((item) => serializeProduct(item)).filter(Boolean);
+  if (!related.length) {
+    related = await findFallbackRelatedProducts(product);
+  }
+  let variants = [];
+
+  if (product.variantGroup) {
+    variants = (
+      await Product.find({
+        variantGroup: product.variantGroup,
+        status: 'activo',
+        _id: { $ne: product._id },
+      })
+        .populate('category', 'name slug')
+        .populate('brand', 'name slug logo')
+        .lean()
+    ).map((item) => serializeProduct(item));
+  }
+
+  let breadcrumbs = [];
+  if (product.category) {
+    const chain = [];
+    let current = await Category.findById(product.category._id).select('name slug parent').lean();
+    let depth = 0;
+    while (current && depth < 10) {
+      chain.unshift({ name: current.name, slug: current.slug });
+      current = current.parent
+        ? await Category.findById(current.parent).select('name slug parent').lean()
+        : null;
+      depth += 1;
+    }
+    breadcrumbs = chain;
+  }
+
+  return {
+    product: serializeProduct(product),
+    related,
+    variants,
+    breadcrumbs,
+  };
+}
+
+async function getCategoryTree() {
+  const [categories, counts] = await Promise.all([
+    Category.find({ isActive: true }).sort('order name').lean(),
+    Product.aggregate([
+      { $match: { status: 'activo' } },
+      { $group: { _id: '$category', count: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const countMap = new Map(counts.map((row) => [String(row._id), row.count]));
+  const nodes = new Map(
+    categories.map((category) => [
+      category._id.toString(),
+      {
+        id: category._id.toString(),
+        name: category.name,
+        slug: category.slug,
+        parent: category.parent ? category.parent.toString() : null,
+        description: category.description || '',
+        image: publicImage(category.image),
+        icon: category.icon || '',
+        order: category.order || 0,
+        showInMenu: category.showInMenu !== false,
+        productCount: countMap.get(category._id.toString()) || 0,
+        children: [],
+      },
+    ])
+  );
+
+  const roots = [];
+  nodes.forEach((node) => {
+    if (node.parent && nodes.has(node.parent)) nodes.get(node.parent).children.push(node);
+    else roots.push(node);
+  });
+
+  return roots;
+}
+
+async function getCategoryBySlug(slug) {
+  const category = await Category.findOne({ slug, isActive: true }).lean();
+  if (!category) throw new AppError('La categoría no existe.', 404, 'CATEGORY_NOT_FOUND');
+
+  const children = await Category.find({ parent: category._id, isActive: true })
+    .sort('order name')
+    .lean();
+  const descendantIds = [category._id, ...(await getCategoryDescendantIds(category._id))];
+  const productCount = await Product.countDocuments({
+    category: { $in: descendantIds },
+    status: 'activo',
+  });
+
+  let breadcrumbs = [];
+  let current = category;
+  let depth = 0;
+  while (current && depth < 10) {
+    breadcrumbs.unshift({ name: current.name, slug: current.slug });
+    current = current.parent ? await Category.findById(current.parent).lean() : null;
+    depth += 1;
+  }
+
+  return {
+    category: {
+      id: category._id.toString(),
+      name: category.name,
+      slug: category.slug,
+      description: category.description || '',
+      seoText: category.seoText || '',
+      image: publicImage(category.image),
+      seo: category.seo || {},
+      productCount,
+    },
+    children: children.map((child) => ({
+      id: child._id.toString(),
+      name: child.name,
+      slug: child.slug,
+      image: publicImage(child.image),
+    })),
+    breadcrumbs,
+  };
+}
+
+async function listBrands() {
+  const brands = await Brand.find({ isActive: true }).sort('order name').lean();
+  return brands.map((brand) => ({
+    id: brand._id.toString(),
+    name: brand.name,
+    slug: brand.slug,
+    description: brand.description || '',
+    logo: publicImage(brand.logo),
+    website: brand.website || '',
+  }));
+}
+
+async function getBrandBySlug(slug) {
+  const brand = await Brand.findOne({ slug, isActive: true }).lean();
+  if (!brand) throw new AppError('La marca no existe.', 404, 'BRAND_NOT_FOUND');
+  return {
+    id: brand._id.toString(),
+    name: brand.name,
+    slug: brand.slug,
+    description: brand.description || '',
+    logo: publicImage(brand.logo),
+    website: brand.website || '',
+    seo: brand.seo || {},
+  };
+}
+
+async function listBanners(position) {
+  const filter = { isActive: true, ...activeDateFilter() };
+  if (position) filter.position = position;
+  const banners = await Banner.find(filter).sort('order createdAt').lean();
+  return banners.map((banner) => ({
+    id: banner._id.toString(),
+    name: banner.name,
+    position: banner.position,
+    title: banner.title || '',
+    subtitle: banner.subtitle || '',
+    text: banner.text || '',
+    imageDesktop: publicImage(banner.imageDesktop),
+    imageMobile: publicImage(banner.imageMobile),
+    darkOverlay: banner.darkOverlay !== false,
+    buttonText: banner.buttonText || '',
+    buttonColor: banner.buttonColor || '',
+    link: banner.link || '',
+    rotationSeconds: banner.rotationSeconds || 2,
+    isDismissible: banner.isDismissible !== false,
+    popupFrequencyDays: banner.popupFrequencyDays || 7,
+  }));
+}
+
+function availableProductsFilter(extra = {}) {
+  return {
+    status: 'activo',
+    $and: [
+      {
+        $or: [
+          { type: 'unit', price: { $gt: 0 }, stock: { $gt: 0 } },
+          { type: 'bulk', pricePerKg: { $gt: 0 }, stockKg: { $gt: 0 } },
+        ],
+      },
+    ],
+    ...extra,
+  };
+}
+
+async function findHomeProducts(filter, { limit = 8, sort = 'order name', now = new Date() } = {}) {
+  const products = await Product.find(filter)
+    .populate('category', 'name slug')
+    .populate('brand', 'name slug logo')
+    .populate('tags', 'name slug color')
+    .sort(sort)
+    .limit(limit)
+    .lean();
+  return products.map((product) => serializeProduct(product, now));
+}
+
+function collectCategoryIds(category) {
+  return [
+    category.id,
+    ...(category.children || []).flatMap((child) => collectCategoryIds(child)),
+  ];
+}
+
+async function getCategoryPreviewImages(categories) {
+  const categoryIds = new Map(
+    categories.map((category) => [category.id, collectCategoryIds(category)])
+  );
+  const ids = [...new Set([...categoryIds.values()].flat())]
+    .filter((id) => mongoose.isValidObjectId(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
+  if (!ids.length) return new Map();
+
+  const rows = await Product.aggregate([
+    { $match: { status: 'activo', category: { $in: ids }, 'images.0': { $exists: true } } },
+    { $sort: { isFeatured: -1, stock: -1, createdAt: -1 } },
+    { $project: { category: 1, images: 1 } },
+    { $group: { _id: '$category', images: { $first: '$images' } } },
+  ]);
+
+  const imageByCategory = new Map(
+    rows
+      .map((row) => {
+        const images = row.images || [];
+        const image = images.find((item) => item.isPrimary) || images[0];
+        return [row._id.toString(), publicImage(image)];
+      })
+      .filter(([, image]) => Boolean(image))
+  );
+
+  return new Map(
+    categories
+      .map((category) => {
+        const image = categoryIds
+          .get(category.id)
+          .map((id) => imageByCategory.get(id))
+          .find(Boolean);
+        return [category.id, image || null];
+      })
+      .filter(([, image]) => Boolean(image))
+  );
+}
+
+async function getHome() {
+  const now = new Date();
+  const [sections, banners, settings] = await Promise.all([
+    HomeSection.find({ isActive: true, status: 'publicado' }).sort('order').lean(),
+    listBanners(),
+    SiteSettings.findOne({ key: 'site' }).lean(),
+  ]);
+
+  const heroBanners = banners.filter((banner) => banner.position === 'hero');
+  const categoryTree = await getCategoryTree();
+  const flatCategories = [];
+  const walk = (items) => {
+    items.forEach((item) => {
+      flatCategories.push(item);
+      walk(item.children || []);
+    });
+  };
+  walk(categoryTree);
+  const categoryBySlug = new Map(flatCategories.map((category) => [category.slug, category]));
+
+  const data = [];
+
+  for (const section of sections) {
+    const content = section.content || {};
+    const item = {
+      id: section._id.toString(),
+      name: section.name,
+      type: section.type,
+      order: section.order,
+      content,
+      data: null,
+    };
+
+    if (section.type === 'hero') {
+      item.data = {
+        banners: heroBanners,
+        fallback: content,
+      };
+    }
+
+    if (section.type === 'featuredCategories') {
+      const limit = Math.min(Number(content.limit) || 8, 12);
+      let categories = (content.categorySlugs || [])
+        .map((slug) => categoryBySlug.get(slug))
+        .filter(Boolean);
+
+      if (!categories.length) {
+        categories = flatCategories
+          .filter((category) => category.showInMenu !== false && category.productCount > 0)
+          .sort(
+            (a, b) =>
+              b.productCount - a.productCount ||
+              (a.order || 0) - (b.order || 0) ||
+              a.name.localeCompare(b.name, 'es')
+          )
+          .slice(0, limit);
+      }
+
+      const categoriesWithoutImage = categories.filter((category) => !category.image?.url);
+      if (categoriesWithoutImage.length) {
+        const previewImages = await getCategoryPreviewImages(categoriesWithoutImage);
+        categories = categories.map((category) => ({
+          ...category,
+          image: category.image || previewImages.get(category.id) || null,
+        }));
+      }
+
+      item.data = { categories };
+    }
+
+    if (section.type === 'subscriptionPlans') {
+      const limit = Math.min(Number(content.limit) || 4, 8);
+      const plans = await listPlans();
+      item.data = { plans: plans.slice(0, limit) };
+    }
+
+    if (section.type === 'featuredProducts') {
+      const limit = Math.min(Number(content.limit) || 8, 24);
+      let products = await findHomeProducts(availableProductsFilter({ isFeatured: true }), {
+        limit,
+        now,
+      });
+      if (!products.length) {
+        products = await findHomeProducts(
+          availableProductsFilter({ 'images.0': { $exists: true } }),
+          { limit, sort: '-stock name', now }
+        );
+      }
+
+      if (!products.length) {
+        products = await findHomeProducts(availableProductsFilter(), {
+          limit,
+          sort: '-stock name',
+          now,
+        });
+      }
+
+      item.data = { products };
+    }
+
+    if (section.type === 'offers') {
+      item.data = {
+        products: await findHomeProducts(
+          {
+            status: 'activo',
+            type: 'unit',
+            offerPrice: { $ne: null },
+            price: { $gt: 0 },
+            stock: { $gt: 0 },
+            $expr: { $lt: ['$offerPrice', '$price'] },
+            $and: [
+              { $or: [{ offerStartsAt: null }, { offerStartsAt: { $lte: now } }] },
+              { $or: [{ offerEndsAt: null }, { offerEndsAt: { $gte: now } }] },
+            ],
+          },
+          { limit: Math.min(Number(content.limit) || 8, 24), now }
+        ),
+      };
+    }
+
+    if (section.type === 'newProducts') {
+      item.data = {
+        products: await findHomeProducts(availableProductsFilter(), {
+          limit: Math.min(Number(content.limit) || 8, 24),
+          sort: '-createdAt',
+          now,
+        }),
+      };
+    }
+
+    if (section.type === 'brands') {
+      item.data = { brands: await listBrands() };
+    }
+
+    if (section.type === 'midBanner') {
+      item.data = {
+        banners: banners.filter((banner) => banner.position === (content.bannerPosition || 'listing')),
+      };
+    }
+
+    if (section.type === 'faqs') {
+      item.data = {
+        faqs: await Faq.find({ isActive: true })
+          .sort('category order')
+          .limit(Math.min(Number(content.limit) || 6, 20))
+          .lean(),
+      };
+    }
+
+    if (section.type === 'map') {
+      item.data = { business: settings?.business || null };
+    }
+
+    data.push(item);
+  }
+
+  return {
+    sections: data,
+    banners,
+    categories: categoryTree,
+  };
+}
+
+async function getPageBySlug(slug) {
+  const page = await Page.findOne({ slug, status: 'publicado' }).lean();
+  if (!page) throw new AppError('La página no existe.', 404, 'PAGE_NOT_FOUND');
+  return {
+    id: page._id.toString(),
+    title: page.title,
+    slug: page.slug,
+    excerpt: page.excerpt || '',
+    content: page.content || '',
+    coverImage: publicImage(page.coverImage),
+    template: page.template,
+    publishedAt: page.publishedAt,
+    seo: page.seo || {},
+  };
+}
+
+async function listPosts(query = {}) {
+  const { page, limit, skip } = parsePagination(query, { defaultLimit: 12, maxLimit: 30 });
+  const filter = { status: 'publicado' };
+  if (query.category) filter.categories = query.category;
+  if (query.search) {
+    const escaped = escapeRegex(query.search);
+    filter.$or = [
+      { title: { $regex: escaped, $options: 'i' } },
+      { excerpt: { $regex: escaped, $options: 'i' } },
+    ];
+  }
+
+  const [items, total] = await Promise.all([
+    Post.find(filter)
+      .select('-content -draftContent')
+      .populate('author', 'name')
+      .sort('-publishedAt -createdAt')
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    Post.countDocuments(filter),
+  ]);
+
+  return {
+    items: items.map((post) => ({
+      id: post._id.toString(),
+      title: post.title,
+      slug: post.slug,
+      excerpt: post.excerpt || '',
+      coverImage: publicImage(post.coverImage),
+      categories: post.categories || [],
+      tags: post.tags || [],
+      author: post.author?.name || '',
+      publishedAt: post.publishedAt,
+      readingMinutes: post.readingMinutes || 0,
+    })),
+    pagination: buildPagination(total, page, limit),
+  };
+}
+
+async function getPostBySlug(slug) {
+  const post = await Post.findOne({ slug, status: 'publicado' })
+    .populate('author', 'name')
+    .lean();
+  if (!post) throw new AppError('El artículo no existe.', 404, 'POST_NOT_FOUND');
+
+  const related = await Post.find({
+    status: 'publicado',
+    slug: { $ne: slug },
+    categories: { $in: post.categories || [] },
+  })
+    .select('-content -draftContent')
+    .sort('-publishedAt')
+    .limit(3)
+    .lean();
+
+  return {
+    post: {
+      id: post._id.toString(),
+      title: post.title,
+      slug: post.slug,
+      excerpt: post.excerpt || '',
+      content: post.content || '',
+      coverImage: publicImage(post.coverImage),
+      categories: post.categories || [],
+      tags: post.tags || [],
+      author: post.author?.name || '',
+      publishedAt: post.publishedAt,
+      readingMinutes: post.readingMinutes || 0,
+      seo: post.seo || {},
+    },
+    related: related.map((item) => ({
+      id: item._id.toString(),
+      title: item.title,
+      slug: item.slug,
+      excerpt: item.excerpt || '',
+      coverImage: publicImage(item.coverImage),
+      publishedAt: item.publishedAt,
+    })),
+  };
+}
+
+async function listFaqs() {
+  const faqs = await Faq.find({ isActive: true }).sort('category order').lean();
+  const groups = new Map();
+  faqs.forEach((faq) => {
+    const category = faq.category || 'General';
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push({
+      id: faq._id.toString(),
+      question: faq.question,
+      answer: faq.answer,
+      category,
+    });
+  });
+  return [...groups.entries()].map(([category, items]) => ({ category, items }));
+}
+
+async function search(query) {
+  const term = String(query.q || '').trim();
+  if (term.length < 2) return { products: [], posts: [], pages: [] };
+
+  const [products, posts, pages] = await Promise.all([
+    Product.find({
+      status: 'activo',
+      $or: [
+        { name: { $regex: escapeRegex(term), $options: 'i' } },
+        { shortDescription: { $regex: escapeRegex(term), $options: 'i' } },
+      ],
+    })
+      .populate('category', 'name slug')
+      .populate('brand', 'name slug logo')
+      .limit(8)
+      .lean(),
+    Post.find({
+      status: 'publicado',
+      $or: [
+        { title: { $regex: escapeRegex(term), $options: 'i' } },
+        { excerpt: { $regex: escapeRegex(term), $options: 'i' } },
+      ],
+    })
+      .select('title slug excerpt coverImage publishedAt')
+      .limit(5)
+      .lean(),
+    Page.find({
+      status: 'publicado',
+      title: { $regex: escapeRegex(term), $options: 'i' },
+    })
+      .select('title slug excerpt')
+      .limit(5)
+      .lean(),
+  ]);
+
+  return {
+    products: products.map((product) => serializeProduct(product)),
+    posts: posts.map((post) => ({
+      title: post.title,
+      slug: post.slug,
+      excerpt: post.excerpt || '',
+      coverImage: publicImage(post.coverImage),
+      publishedAt: post.publishedAt,
+    })),
+    pages: pages.map((page) => ({ title: page.title, slug: page.slug, excerpt: page.excerpt || '' })),
+  };
+}
+
+async function listRedirects() {
+  const redirects = await Redirect.find({ isActive: true }).select('from to statusCode').lean();
+  return redirects.map((redirect) => ({
+    from: redirect.from,
+    to: redirect.to,
+    statusCode: redirect.statusCode,
+  }));
+}
+
+async function getSitemapData() {
+  const [products, categories, pages, posts] = await Promise.all([
+    Product.find({ status: 'activo' }).select('slug updatedAt').lean(),
+    Category.find({ isActive: true }).select('slug updatedAt').lean(),
+    Page.find({ status: 'publicado', 'seo.noindex': { $ne: true } }).select('slug updatedAt').lean(),
+    Post.find({ status: 'publicado', 'seo.noindex': { $ne: true } })
+      .select('slug updatedAt')
+      .lean(),
+  ]);
+
+  return {
+    products: products.map((item) => ({ slug: item.slug, updatedAt: item.updatedAt })),
+    categories: categories.map((item) => ({ slug: item.slug, updatedAt: item.updatedAt })),
+    pages: pages.map((item) => ({ slug: item.slug, updatedAt: item.updatedAt })),
+    posts: posts.map((item) => ({ slug: item.slug, updatedAt: item.updatedAt })),
+  };
+}
+
+module.exports = {
+  listProducts,
+  getProductBySlug,
+  getCategoryTree,
+  getCategoryBySlug,
+  listBrands,
+  getBrandBySlug,
+  listBanners,
+  getHome,
+  getPageBySlug,
+  listPosts,
+  getPostBySlug,
+  listFaqs,
+  search,
+  getSitemapData,
+  listRedirects,
+  serializeProduct,
+  publicImage,
+};
