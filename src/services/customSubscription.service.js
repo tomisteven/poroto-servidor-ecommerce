@@ -176,6 +176,13 @@ async function createCustomSubscription({
   }
 
   const [plan, settings] = await Promise.all([getCustomPlan(), getSubscriptionSettings()]);
+  if (settings.comingSoon) {
+    throw new AppError(
+      'El club de suscripciones está en preparación. Muy pronto vas a poder sumarte.',
+      503,
+      'SUBSCRIPTIONS_COMING_SOON'
+    );
+  }
   const frequency = assertFrequencyAllowed(frequencyWeeks, plan, settings);
   const now = new Date();
 

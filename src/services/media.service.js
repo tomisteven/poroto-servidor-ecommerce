@@ -233,9 +233,18 @@ function getMediaStatus() {
   return {
     configured: cloudinary.isConfigured(),
     folder: cloudinary.folderPath('general'),
-    maxFileSizeMb: 10,
+    maxFileSizeMb: 4,
     allowedFormats: ['JPG', 'PNG', 'WEBP', 'AVIF'],
+    video: {
+      enabled: cloudinary.isConfigured(),
+      allowedFormats: ['MP4', 'WEBM', 'MOV'],
+      mode: 'direct',
+    },
   };
+}
+
+function createUploadSignature({ folder = 'banners', resourceType = 'video' } = {}) {
+  return cloudinary.signUpload({ folder, resourceType });
 }
 
 module.exports = {
@@ -247,6 +256,7 @@ module.exports = {
   resolveImages,
   resolveImage,
   getMediaStatus,
+  createUploadSignature,
   serializeMedia,
   defaultAlt,
   normalizeImages,

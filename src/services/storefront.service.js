@@ -11,6 +11,7 @@ const Faq = require('../models/Faq');
 const SiteSettings = require('../models/SiteSettings');
 const Redirect = require('../models/Redirect');
 const { listPlans } = require('./subscriptionPlan.service');
+const { getPublicSubscriptionSettings } = require('./subscriptionSettings.service');
 const AppError = require('../utils/AppError');
 const { parsePagination, buildPagination } = require('../utils/pagination');
 const { PRODUCT_TYPES } = require('../config/constants');
@@ -36,6 +37,17 @@ function publicImage(image) {
     alt: image.alt,
     width: image.width,
     height: image.height,
+  };
+}
+
+function publicVideo(video) {
+  if (!video || !video.url) return null;
+  return {
+    url: video.url,
+    publicId: video.publicId || '',
+    alt: video.alt || '',
+    format: video.format || '',
+    duration: Number(video.duration) || 0,
   };
 }
 
@@ -499,6 +511,19 @@ async function listBanners(position) {
     text: banner.text || '',
     imageDesktop: publicImage(banner.imageDesktop),
     imageMobile: publicImage(banner.imageMobile),
+    videoDesktop: publicVideo(banner.videoDesktop),
+    videoMobile: publicVideo(banner.videoMobile),
+    titleEffect: banner.titleEffect || 'none',
+    maskBackdrop: banner.maskBackdrop || 'video',
+    maskBackdropOpacity: Number(banner.maskBackdropOpacity ?? 100),
+    maskBackdropBlur: Number(banner.maskBackdropBlur ?? 24),
+    maskBackdropFit: banner.maskBackdropFit || 'cover',
+    maskBackdropColor: banner.maskBackdropColor || '#111111',
+    maskGradientFrom: banner.maskGradientFrom || '#1f2937',
+    maskGradientTo: banner.maskGradientTo || '#000000',
+    maskGradientAngle: Number(banner.maskGradientAngle ?? 180),
+    maskOverlayOpacity: Number(banner.maskOverlayOpacity ?? 25),
+    maskMediaOpacity: Number(banner.maskMediaOpacity ?? 100),
     darkOverlay: banner.darkOverlay !== false,
     buttonText: banner.buttonText || '',
     buttonColor: banner.buttonColor || '',
@@ -654,8 +679,11 @@ async function getHome() {
 
     if (section.type === 'subscriptionPlans') {
       const limit = Math.min(Number(content.limit) || 4, 8);
-      const plans = await listPlans();
-      item.data = { plans: plans.slice(0, limit) };
+      const [plans, subscriptionSettings] = await Promise.all([
+        listPlans(),
+        getPublicSubscriptionSettings(),
+      ]);
+      item.data = { plans: plans.slice(0, limit), settings: subscriptionSettings };
     }
 
     if (section.type === 'featuredProducts') {

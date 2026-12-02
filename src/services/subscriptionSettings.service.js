@@ -19,7 +19,10 @@ async function updateSubscriptionSettings(data = {}) {
     { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true }
   ).lean();
 
-  revalidate(['subscriptions'], ['/suscripcion']).catch(() => {});
+  revalidate(
+    ['subscriptions', 'home'],
+    ['/suscripcion', '/suscripcion/personalizada', '/']
+  ).catch(() => {});
   return settings;
 }
 
@@ -105,6 +108,12 @@ function publicSubscriptionSettings(settings = {}) {
     termsHtml: settings.termsHtml || '',
     termsVersion: settings.termsVersion || '',
     consentText: settings.consentText || '',
+    comingSoon: Boolean(settings.comingSoon),
+    comingSoonBadge: settings.comingSoonBadge || 'Próximamente',
+    comingSoonTitle: settings.comingSoonTitle || 'Estamos preparando el club de suscripciones',
+    comingSoonText:
+      settings.comingSoonText ||
+      'Muy pronto vas a poder elegir tu plan, armar tu caja y recibir tu reposición en la puerta de tu casa.',
   };
 }
 

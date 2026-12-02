@@ -29,8 +29,14 @@ const mediaUpdateSchema = z.object({
   tags: tagsSchema,
 });
 
+const mediaSignatureSchema = z.object({
+  folder: folderSchema,
+  resourceType: z.enum(['image', 'video']).optional().default('video'),
+});
+
 module.exports = {
   MEDIA_FOLDERS,
   mediaUploadSchema,
   mediaUpdateSchema,
+  mediaSignatureSchema,
 };

@@ -2,6 +2,17 @@ const mongoose = require('mongoose');
 const { BANNER_POSITIONS } = require('../config/constants');
 const { baseSchemaOptions, imageSchema } = require('./base');
 
+const bannerVideoSchema = new mongoose.Schema(
+  {
+    url: { type: String, required: true, trim: true },
+    publicId: { type: String, trim: true, default: '' },
+    alt: { type: String, trim: true, maxlength: 180, default: '' },
+    format: { type: String, trim: true, default: '' },
+    duration: { type: Number, min: 0, default: 0 },
+  },
+  { _id: false }
+);
+
 const bannerSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },
@@ -11,6 +22,31 @@ const bannerSchema = new mongoose.Schema(
     text: { type: String, trim: true, default: '' },
     imageDesktop: { type: imageSchema, default: undefined },
     imageMobile: { type: imageSchema, default: undefined },
+    videoDesktop: { type: bannerVideoSchema, default: undefined },
+    videoMobile: { type: bannerVideoSchema, default: undefined },
+    titleEffect: {
+      type: String,
+      enum: ['none', 'mask', 'scramble'],
+      default: 'none',
+    },
+    maskBackdrop: {
+      type: String,
+      enum: ['video', 'image', 'color', 'gradient', 'none'],
+      default: 'video',
+    },
+    maskBackdropOpacity: { type: Number, min: 0, max: 100, default: 100 },
+    maskBackdropBlur: { type: Number, min: 0, max: 100, default: 24 },
+    maskBackdropFit: {
+      type: String,
+      enum: ['cover', 'contain'],
+      default: 'cover',
+    },
+    maskBackdropColor: { type: String, trim: true, maxlength: 20, default: '#111111' },
+    maskGradientFrom: { type: String, trim: true, maxlength: 20, default: '#1f2937' },
+    maskGradientTo: { type: String, trim: true, maxlength: 20, default: '#000000' },
+    maskGradientAngle: { type: Number, min: 0, max: 360, default: 180 },
+    maskOverlayOpacity: { type: Number, min: 0, max: 100, default: 25 },
+    maskMediaOpacity: { type: Number, min: 0, max: 100, default: 100 },
     darkOverlay: { type: Boolean, default: true },
     buttonText: { type: String, trim: true, default: '' },
     buttonColor: { type: String, trim: true, default: '' },

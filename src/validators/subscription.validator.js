@@ -120,6 +120,10 @@ const subscriptionSettingsSchema = z.object({
     .union([z.literal(''), z.string().trim().url('La URL del webhook no es válida')])
     .optional()
     .default(''),
+  comingSoon: z.boolean().optional().default(false),
+  comingSoonBadge: optionalString(80),
+  comingSoonTitle: optionalString(160),
+  comingSoonText: optionalString(800),
 });
 
 const subscriptionActionSchema = z

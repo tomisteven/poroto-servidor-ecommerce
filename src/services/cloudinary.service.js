@@ -86,9 +86,35 @@ async function destroy(publicId) {
   }
 }
 
+function signUpload({ folder = 'banners', resourceType = 'video' } = {}) {
+  ensureConfigured();
+
+  if (!['image', 'video'].includes(resourceType)) {
+    throw new AppError('Tipo de archivo no válido.', 422, 'INVALID_MEDIA_TYPE');
+  }
+
+  const timestamp = Math.round(Date.now() / 1000);
+  const targetFolder = folderPath(folder);
+  const signature = cloudinary.utils.api_sign_request(
+    { timestamp, folder: targetFolder },
+    env.CLOUDINARY_API_SECRET
+  );
+
+  return {
+    cloudName: env.CLOUDINARY_CLOUD_NAME,
+    apiKey: env.CLOUDINARY_API_KEY,
+    timestamp,
+    signature,
+    folder: targetFolder,
+    resourceType,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`,
+  };
+}
+
 module.exports = {
   isConfigured,
   folderPath,
   uploadBuffer,
+  signUpload,
   destroy,
 };

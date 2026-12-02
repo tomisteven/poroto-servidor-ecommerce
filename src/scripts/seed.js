@@ -523,6 +523,16 @@ async function seed() {
       },
     },
     {
+      name: 'Texto animado',
+      type: 'kineticText',
+      order: 2.5,
+      content: {
+        eyebrow: 'Cuidado que se nota',
+        title: 'Todo lo que necesita, cuando lo necesita.',
+        text: 'Alimento, arena y snacks seleccionados para que tu mascota viva mejor.',
+      },
+    },
+    {
       name: 'Categorías destacadas',
       type: 'featuredCategories',
       order: 3,
@@ -566,6 +576,23 @@ async function seed() {
         title: 'Club de reposición',
         text: 'Recibí alimento, piedras sanitarias y snacks cada 1, 2, 4, 6 u 8 semanas.',
         limit: 4,
+      },
+    },
+    {
+      name: 'Marquee de beneficios',
+      type: 'marquee',
+      order: 7.8,
+      content: {
+        items: [
+          'Envío a domicilio',
+          'Retiro en local',
+          'Alimento por kilo',
+          'Asesoramiento personalizado',
+          'Suscripciones con descuento',
+        ],
+        speed: 28,
+        direction: 'left',
+        theme: 'dark',
       },
     },
     {

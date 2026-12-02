@@ -16,6 +16,14 @@ const status = asyncHandler(async (req, res) => {
   res.json({ success: true, data: mediaService.getMediaStatus() });
 });
 
+const signature = asyncHandler(async (req, res) => {
+  const data = mediaService.createUploadSignature({
+    folder: req.body.folder,
+    resourceType: req.body.resourceType,
+  });
+  res.json({ success: true, data });
+});
+
 const upload = asyncHandler(async (req, res) => {
   const media = await mediaService.uploadMedia({
     file: req.file,
@@ -67,4 +75,4 @@ const remove = asyncHandler(async (req, res) => {
   res.json({ success: true, data: result });
 });
 
-module.exports = { list, get, status, upload, update, remove };
+module.exports = { list, get, status, signature, upload, update, remove };

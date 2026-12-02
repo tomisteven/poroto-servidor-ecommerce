@@ -29,6 +29,19 @@ const imageSchema = z
   .optional()
   .default(null);
 
+const videoSchema = z
+  .object({
+    url: z.string().trim().url('La URL del video no es válida'),
+    publicId: z.string().trim().optional().default(''),
+    alt: z.string().trim().max(180).optional().default(''),
+    format: z.string().trim().optional().default(''),
+    duration: z.coerce.number().min(0).optional().default(0),
+  })
+  .passthrough()
+  .nullable()
+  .optional()
+  .default(null);
+
 const seoSchema = z
   .object({
     metaTitle: optionalString(70),
@@ -47,6 +60,22 @@ const bannerSchema = z.object({
   text: optionalString(1000),
   imageDesktop: imageSchema,
   imageMobile: imageSchema,
+  videoDesktop: videoSchema,
+  videoMobile: videoSchema,
+  titleEffect: z.enum(['none', 'mask', 'scramble']).optional().default('none'),
+  maskBackdrop: z
+    .enum(['video', 'image', 'color', 'gradient', 'none'])
+    .optional()
+    .default('video'),
+  maskBackdropOpacity: z.coerce.number().min(0).max(100).optional().default(100),
+  maskBackdropBlur: z.coerce.number().min(0).max(100).optional().default(24),
+  maskBackdropFit: z.enum(['cover', 'contain']).optional().default('cover'),
+  maskBackdropColor: optionalString(20),
+  maskGradientFrom: optionalString(20),
+  maskGradientTo: optionalString(20),
+  maskGradientAngle: z.coerce.number().min(0).max(360).optional().default(180),
+  maskOverlayOpacity: z.coerce.number().min(0).max(100).optional().default(25),
+  maskMediaOpacity: z.coerce.number().min(0).max(100).optional().default(100),
   darkOverlay: z.boolean().optional().default(true),
   buttonText: optionalString(80),
   buttonColor: optionalString(30),

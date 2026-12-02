@@ -53,6 +53,8 @@ const HOME_SECTION_TYPES = Object.freeze([
   'brands',
   'midBanner',
   'textImage',
+  'kineticText',
+  'marquee',
   'testimonials',
   'faqs',
   'map',

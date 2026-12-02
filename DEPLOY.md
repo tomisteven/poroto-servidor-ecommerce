@@ -119,6 +119,9 @@ queda diario; si necesitás liberar stock cada 10 minutos, usá Vercel Pro con
   estrictos entre instancias, usar un store externo (Redis/Upstash).
 - **Webhooks:** funcionan como cualquier endpoint HTTP; configurar la URL pública
   de Vercel en Mercado Pago.
+- **Videos del hero:** se suben directo desde el navegador a Cloudinary con una
+  firma temporal generada por la API (`POST /api/admin/media/signature`). Así no
+  pasan por el límite de 4.5 MB de Vercel.
 - **`sanitize-html`:** queda fijado en `2.17.0`. Las versiones `2.18+` usan
   `htmlparser2` 12, que es ESM-only y rompe el `require()` de CommonJS en Vercel
   con `ERR_REQUIRE_ESM`. No actualizar a `^2.18` sin migrar esa dependencia.

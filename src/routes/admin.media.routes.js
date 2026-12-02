@@ -5,7 +5,7 @@ const validate = require('../middlewares/validate');
 const authorize = require('../middlewares/authorize');
 const { uploadLimiter } = require('../middlewares/rateLimit');
 const { ROLES } = require('../config/constants');
-const { mediaUploadSchema, mediaUpdateSchema } = require('../validators/media.validator');
+const { mediaUploadSchema, mediaUpdateSchema, mediaSignatureSchema } = require('../validators/media.validator');
 
 const router = express.Router();
 const editorOnly = authorize(ROLES.ADMIN, ROLES.EDITOR);
@@ -13,6 +13,12 @@ const editorOnly = authorize(ROLES.ADMIN, ROLES.EDITOR);
 router.get('/media/status', mediaController.status);
 router.get('/media', mediaController.list);
 router.get('/media/:id', mediaController.get);
+router.post(
+  '/media/signature',
+  editorOnly,
+  validate(mediaSignatureSchema),
+  mediaController.signature
+);
 
 router.post(
   '/media',

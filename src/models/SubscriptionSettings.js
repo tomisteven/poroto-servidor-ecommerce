@@ -46,6 +46,21 @@ const subscriptionSettingsSchema = new mongoose.Schema(
         'Acepto guardar los datos de mi mascota y recibir comunicaciones sobre mi suscripción.',
     },
     notificationWebhookUrl: { type: String, trim: true, default: '' },
+    comingSoon: { type: Boolean, default: false },
+    comingSoonBadge: { type: String, trim: true, default: 'Próximamente', maxlength: 80 },
+    comingSoonTitle: {
+      type: String,
+      trim: true,
+      default: 'Estamos preparando el club de suscripciones',
+      maxlength: 160,
+    },
+    comingSoonText: {
+      type: String,
+      trim: true,
+      default:
+        'Muy pronto vas a poder elegir tu plan, armar tu caja y recibir tu reposición en la puerta de tu casa. Dejanos tus datos y te avisamos cuando esté disponible.',
+      maxlength: 800,
+    },
   },
   baseSchemaOptions
 );
