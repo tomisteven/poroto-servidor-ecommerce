@@ -183,6 +183,11 @@ async function seed() {
         addToCart: 'Agregar al carrito',
         outOfStock: 'Sin stock',
       },
+      announcements: [
+        { text: 'Envíos sin cargo en la zona', link: '', duration: 4, isActive: true },
+        { text: 'Retiro en local sin costo', link: '', duration: 4, isActive: true },
+        { text: 'Venta por kilo o en bolsa cerrada', link: '/productos', duration: 4, isActive: true },
+      ],
     }
   );
 
@@ -512,7 +517,7 @@ async function seed() {
     {
       name: 'Beneficios',
       type: 'benefits',
-      order: 2,
+      order: 5,
       content: {
         items: [
           { icon: 'truck', title: 'Envío a domicilio', text: 'Calculamos el costo según tu zona.' },
@@ -525,7 +530,7 @@ async function seed() {
     {
       name: 'Texto animado',
       type: 'kineticText',
-      order: 2.5,
+      order: 7,
       content: {
         eyebrow: 'Cuidado que se nota',
         title: 'Todo lo que necesita, cuando lo necesita.',
@@ -535,7 +540,7 @@ async function seed() {
     {
       name: 'Categorías destacadas',
       type: 'featuredCategories',
-      order: 3,
+      order: 6,
       content: {
         title: 'Encontrá lo que buscás',
         categorySlugs: ['alimento-para-perros', 'alimento-para-gatos', 'accesorios'],
@@ -544,7 +549,7 @@ async function seed() {
     {
       name: 'Marcas',
       type: 'brands',
-      order: 4,
+      order: 2,
       content: {
         title: 'Marcas que trabajamos',
         text: 'Conocé las marcas que elegimos para tu mascota.',
@@ -553,25 +558,36 @@ async function seed() {
     {
       name: 'Productos destacados',
       type: 'featuredProducts',
-      order: 5,
+      order: 3,
       content: { title: 'Destacados', limit: 8 },
+    },
+    {
+      name: 'Promos y beneficios',
+      type: 'midBanner',
+      order: 4,
+      content: {
+        title: 'Más fácil, más rico, más Poroto',
+        eyebrow: 'Comprá como te gusta',
+        text: 'Venta por kilo, suscripción con descuento, envíos y retiro sin costo.',
+        bannerPosition: 'listing',
+      },
     },
     {
       name: 'Ofertas',
       type: 'offers',
-      order: 6,
+      order: 8,
       content: { title: 'Ofertas de la semana', limit: 8 },
     },
     {
       name: 'Novedades',
       type: 'newProducts',
-      order: 7,
+      order: 10,
       content: { title: 'Novedades', limit: 8 },
     },
     {
       name: 'Suscripciones',
       type: 'subscriptionPlans',
-      order: 7.5,
+      order: 9,
       content: {
         title: 'Club de reposición',
         text: 'Recibí alimento, piedras sanitarias y snacks cada 1, 2, 4, 6 u 8 semanas.',
@@ -581,7 +597,7 @@ async function seed() {
     {
       name: 'Marquee de beneficios',
       type: 'marquee',
-      order: 7.8,
+      order: 12,
       content: {
         items: [
           'Envío a domicilio',
@@ -598,24 +614,14 @@ async function seed() {
     {
       name: 'Preguntas frecuentes',
       type: 'faqs',
-      order: 8,
+      order: 11,
       content: { title: 'Preguntas frecuentes', limit: 6 },
     },
     {
       name: 'Mapa y local',
       type: 'map',
-      order: 9,
+      order: 13,
       content: { title: 'Visitanos', showHours: true },
-    },
-    {
-      name: 'Newsletter',
-      type: 'newsletter',
-      order: 10,
-      content: {
-        title: 'Recibí ofertas y consejos',
-        text: 'Sumate y enterate primero de las promociones.',
-        buttonText: 'Suscribirme',
-      },
     },
   ];
 

@@ -24,6 +24,7 @@ async function getPublicSettings() {
         maintenance: site.maintenance,
         whatsapp: site.whatsapp,
         globalTexts: site.globalTexts,
+        announcements: site.announcements || [],
       }
     : null;
 
@@ -39,6 +40,7 @@ async function getPublicSettings() {
         logoDark: theme.logoDark,
         favicon: theme.favicon,
         ogImage: theme.ogImage,
+        logoHeight: theme.logoHeight,
       }
     : null;
 

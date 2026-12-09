@@ -34,6 +34,7 @@ const addressSchema = z.object({
 
 const itemSchema = z.object({
   productId: z.string().trim().regex(/^[a-f0-9]{24}$/i, 'Producto inválido'),
+  optionId: optionalString(40),
   quantity: optionalNumber,
   kg: optionalNumber,
 });

@@ -15,6 +15,7 @@ const { getPublicSubscriptionSettings } = require('./subscriptionSettings.servic
 const AppError = require('../utils/AppError');
 const { parsePagination, buildPagination } = require('../utils/pagination');
 const { PRODUCT_TYPES } = require('../config/constants');
+const { formatOptionLabel, parseWeightKg } = require('../utils/productOption');
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -59,6 +60,38 @@ function effectiveOffer(product, now = new Date()) {
   return Number(product.offerPrice) > 0 && Number(product.offerPrice) < Number(product.price);
 }
 
+function serializeProductOptions(product) {
+  const options = (product.options || [])
+    .filter((option) => option && option.isActive !== false && Number(option.price) > 0)
+    .map((option) => ({
+      id: option._id ? option._id.toString() : String(option.id || ''),
+      label: formatOptionLabel(option.label),
+      price: Math.round(Number(option.price) || 0),
+      stock: option.stock === null || option.stock === undefined ? null : Number(option.stock),
+      sku: option.sku || '',
+      weightKg: parseWeightKg(option.label),
+      auto: false,
+    }))
+    .filter((option) => option.label && option.id);
+
+  if (product.type === PRODUCT_TYPES.BULK && Number(product.pricePerKg) > 0) {
+    const hasOneKg = options.some((option) => Math.abs(option.weightKg - 1) < 0.001);
+    if (!hasOneKg) {
+      options.push({
+        id: 'auto-1kg',
+        label: '1 kg',
+        price: Math.round(Number(product.pricePerKg)),
+        stock: null,
+        sku: '',
+        weightKg: 1,
+        auto: true,
+      });
+    }
+  }
+
+  return options;
+}
+
 function serializeProduct(product, now = new Date()) {
   if (!product) return null;
 
@@ -94,10 +127,19 @@ function serializeProduct(product, now = new Date()) {
     .filter(Boolean)
     .sort((a, b) => a.order - b.order);
 
-  const onOffer = effectiveOffer(product, now);
-  const price = product.type === PRODUCT_TYPES.BULK ? product.pricePerKg : product.price;
+  const options = serializeProductOptions(product);
+  const hasOptions = options.length > 0;
+  const onOffer = hasOptions ? false : effectiveOffer(product, now);
+  const basePrice = product.type === PRODUCT_TYPES.BULK ? product.pricePerKg : product.price;
+  const optionPrice = hasOptions
+    ? Math.min(...options.map((option) => Number(option.price) || 0))
+    : 0;
+  const price = product.type === PRODUCT_TYPES.BULK ? basePrice : hasOptions ? optionPrice : basePrice;
   const effectivePrice = onOffer ? product.offerPrice : price;
   const stock = product.type === PRODUCT_TYPES.BULK ? product.stockKg : product.stock;
+  const inStock = hasOptions
+    ? options.some((option) => (option.stock === null ? stock > 0 : option.stock > 0))
+    : stock > 0;
   const derivedPricePerKg =
     Number(product.pricePerKg) > 0
       ? Number(product.pricePerKg)
@@ -133,7 +175,11 @@ function serializeProduct(product, now = new Date()) {
     effectivePrice,
     stock,
     stockKg: product.stockKg || 0,
-    inStock: stock > 0,
+    inStock,
+    options,
+    hasOptions,
+    priceFrom: hasOptions && product.type !== PRODUCT_TYPES.BULK,
+    optionsCount: options.length,
     bulkMinKg: product.bulkMinKg,
     bulkStepKg: product.bulkStepKg,
     bulkMinAmount: product.bulkMinAmount,
@@ -524,6 +570,9 @@ async function listBanners(position) {
     maskGradientAngle: Number(banner.maskGradientAngle ?? 180),
     maskOverlayOpacity: Number(banner.maskOverlayOpacity ?? 25),
     maskMediaOpacity: Number(banner.maskMediaOpacity ?? 100),
+    maskOutlineEnabled: banner.maskOutlineEnabled !== false,
+    maskOutlineColor: banner.maskOutlineColor || '#ffffff',
+    maskOutlineWidth: Number(banner.maskOutlineWidth ?? 8),
     darkOverlay: banner.darkOverlay !== false,
     buttonText: banner.buttonText || '',
     buttonColor: banner.buttonColor || '',

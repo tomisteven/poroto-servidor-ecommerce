@@ -6,6 +6,7 @@ const {
   STAGES,
   BREED_SIZES,
 } = require('../config/constants');
+const { formatOptionLabel } = require('../utils/productOption');
 
 const objectId = z.string().trim().regex(/^[a-f0-9]{24}$/i, 'ID inválido');
 
@@ -54,6 +55,24 @@ const faqSchema = z.object({
   answer: z.string().trim().min(3, 'Escribí la respuesta').max(2000),
 });
 
+const productOptionSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : undefined)),
+  label: z.string().trim().min(1, 'Indicá el peso o la presentación').max(60),
+  price: z.coerce.number().min(0, 'El precio no puede ser negativo'),
+  stock: z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? null : value),
+    z.coerce.number().min(0).nullable()
+  ),
+  sku: z
+    .preprocess((value) => (value === '' || value === null ? undefined : value), z.string().trim().max(60).optional())
+    .optional(),
+  isActive: z.boolean().optional().default(true),
+});
+
 const productSchema = z
   .object({
     name: z.string().trim().min(2, 'Ingresá el nombre del producto').max(180),
@@ -84,6 +103,8 @@ const productSchema = z
     minStock: z.coerce.number().int().min(0).optional().default(3),
     minStockKg: z.coerce.number().min(0).optional().default(2),
 
+    options: z.array(productOptionSchema).max(30).optional().default([]),
+
     bulkMinKg: nullableNumber.optional().default(null),
     bulkStepKg: nullableNumber.optional().default(null),
     bulkMinAmount: nullableNumber.optional().default(null),
@@ -105,7 +126,9 @@ const productSchema = z
     seo: seoSchema.optional().default({}),
   })
   .superRefine((data, context) => {
-    if (data.type === PRODUCT_TYPES.UNIT && data.price === undefined) {
+    const hasOptions = Array.isArray(data.options) && data.options.length > 0;
+
+    if (data.type === PRODUCT_TYPES.UNIT && data.price === undefined && !hasOptions) {
       context.addIssue({
         code: 'custom',
         path: ['price'],
@@ -121,15 +144,26 @@ const productSchema = z
       });
     }
 
-    if (
-      data.type === PRODUCT_TYPES.UNIT &&
-      data.saleByKg &&
-      data.pricePerKg === undefined
-    ) {
+    if (data.type === PRODUCT_TYPES.UNIT && data.saleByKg && data.pricePerKg === undefined) {
       context.addIssue({
         code: 'custom',
         path: ['pricePerKg'],
         message: 'Indicá el precio por kilo para vender este producto por kilo',
+      });
+    }
+
+    if (hasOptions) {
+      const labels = new Set();
+      data.options.forEach((option, index) => {
+        const key = formatOptionLabel(option.label).toLowerCase();
+        if (labels.has(key)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['options', index, 'label'],
+            message: 'Ya cargaste una presentación con ese nombre',
+          });
+        }
+        labels.add(key);
       });
     }
 

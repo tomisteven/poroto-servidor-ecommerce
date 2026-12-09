@@ -10,6 +10,7 @@ const { parsePagination, buildPagination } = require('../utils/pagination');
 const { resolveImages } = require('./media.service');
 const { revalidate } = require('./revalidate.service');
 const { PRODUCT_TYPES, PRODUCT_STATUS } = require('../config/constants');
+const { formatOptionLabel } = require('../utils/productOption');
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -60,6 +61,13 @@ function serializeProduct(document) {
   }));
 
   result.relatedProducts = (document.relatedProducts || []).map((id) => String(id));
+
+  if (Array.isArray(document.options) && document.options.length) {
+    result.options = document.options.map((option) => ({
+      ...option,
+      label: formatOptionLabel(option.label),
+    }));
+  }
 
   return result;
 }
@@ -153,6 +161,26 @@ async function getProduct(id) {
   return serializeProduct(product);
 }
 
+function normalizeProductOptions(options = []) {
+  return (options || [])
+    .map((option) => {
+      const id = option.id || option._id;
+      const normalized = {
+        label: formatOptionLabel(option.label),
+        price: Math.max(Number(option.price) || 0, 0),
+        stock:
+          option.stock === '' || option.stock === null || option.stock === undefined
+            ? null
+            : Math.max(Number(option.stock) || 0, 0),
+        sku: String(option.sku || '').trim(),
+        isActive: option.isActive !== false,
+      };
+      if (id && /^[a-f0-9]{24}$/i.test(String(id))) normalized._id = id;
+      return normalized;
+    })
+    .filter((option) => option.label);
+}
+
 async function prepareProductData(data, existing = null) {
   const prepared = { ...data };
 
@@ -163,6 +191,10 @@ async function prepareProductData(data, existing = null) {
     (id) => !existing || id !== existing._id.toString()
   );
   prepared.images = await resolveImages(data.images || []);
+
+  if (Array.isArray(data.options)) {
+    prepared.options = normalizeProductOptions(data.options);
+  }
 
   if (data.slug) {
     prepared.slug = await uniqueSlug(Product, data.slug, existing?._id);
@@ -179,6 +211,12 @@ async function prepareProductData(data, existing = null) {
     prepared.offerEndsAt = null;
   } else {
     prepared.pricePerKg = undefined;
+    if (
+      (prepared.price === undefined || prepared.price === null || Number(prepared.price) <= 0) &&
+      prepared.options?.length
+    ) {
+      prepared.price = Math.min(...prepared.options.map((option) => option.price));
+    }
   }
 
   return prepared;
@@ -261,6 +299,7 @@ async function duplicateProduct(id) {
     stockKg: 0,
     minStock: source.minStock,
     minStockKg: source.minStockKg,
+    options: (source.options || []).map(({ _id, ...option }) => option),
     bulkMinKg: source.bulkMinKg,
     bulkStepKg: source.bulkStepKg,
     bulkMinAmount: source.bulkMinAmount,

@@ -14,6 +14,7 @@ const {
   sendStatusChange,
 } = require('./email.service');
 const { PRODUCT_TYPES, ORDER_STATUS, PAYMENT_STATUS } = require('../config/constants');
+const { formatOptionLabel, parseWeightKg } = require('../utils/productOption');
 
 const PAYMENT_LABELS = {
   mercadopago: 'Mercado Pago',
@@ -90,6 +91,51 @@ function roundKg(value) {
   return Math.round((Number(value) || 0) * 1000) / 1000;
 }
 
+// Busca la presentación elegida. La bolsa de 1 kg de los productos
+// fraccionados se genera sola y no vive en la base.
+function findProductOption(product, optionId) {
+  const id = String(optionId || '').trim();
+  if (!id) return null;
+
+  if (id === 'auto-1kg' && product.type === PRODUCT_TYPES.BULK) {
+    const price = Math.round(Number(product.pricePerKg) || 0);
+    if (price <= 0) return null;
+    return {
+      id,
+      label: '1 kg',
+      price,
+      weightKg: 1,
+      sku: '',
+      stock: null,
+      stockManaged: false,
+    };
+  }
+
+  const option = (product.options || []).find(
+    (item) => String(item._id || item.id || '') === id && item.isActive !== false
+  );
+  if (!option || !(Number(option.price) > 0)) return null;
+
+  return {
+    id,
+    label: formatOptionLabel(option.label),
+    price: Number(option.price),
+    weightKg: parseWeightKg(option.label) || 0,
+    sku: option.sku || '',
+    stock: option.stock === null || option.stock === undefined ? null : Number(option.stock),
+    stockManaged: option.stock !== null && option.stock !== undefined,
+  };
+}
+
+function insufficientStock(product, extra = {}) {
+  return new AppError(
+    `No hay stock suficiente de ${product.name}.`,
+    409,
+    'INSUFFICIENT_STOCK',
+    extra
+  );
+}
+
 async function resolveItems(rawItems = [], settings) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     throw new AppError('Tu carrito está vacío.', 422, 'EMPTY_CART');
@@ -112,6 +158,66 @@ async function resolveItems(rawItems = [], settings) {
     const product = byId.get(String(raw.productId || raw.id));
     if (!product) {
       throw new AppError('Uno de los productos ya no está disponible.', 409, 'PRODUCT_UNAVAILABLE');
+    }
+
+    const requestedOptionId = String(raw.optionId || '').trim();
+    if (requestedOptionId) {
+      const option = findProductOption(product, requestedOptionId);
+      if (!option) {
+        throw new AppError(
+          `La presentación elegida de ${product.name} ya no está disponible.`,
+          409,
+          'OPTION_UNAVAILABLE'
+        );
+      }
+
+      const quantity = Math.max(Math.floor(Number(raw.quantity) || 0), 0);
+      if (quantity < 1) {
+        throw new AppError(`Indicá la cantidad de ${product.name}.`, 422, 'INVALID_QUANTITY');
+      }
+
+      const optionWeightKg = option.weightKg || Number(product.weightKg) || 0;
+      const totalWeight = roundKg(optionWeightKg * quantity);
+      const stockSource = option.stockManaged
+        ? 'option'
+        : product.type === PRODUCT_TYPES.BULK
+          ? 'kg'
+          : 'quantity';
+
+      if (stockSource === 'option' && Number(option.stock) < quantity) {
+        throw insufficientStock(product, { available: option.stock, requested: quantity });
+      }
+      if (stockSource === 'kg' && Number(product.stockKg || 0) < totalWeight) {
+        throw insufficientStock(product, { available: product.stockKg, requested: totalWeight });
+      }
+      if (stockSource === 'quantity' && Number(product.stock || 0) < quantity) {
+        throw insufficientStock(product, { available: product.stock, requested: quantity });
+      }
+
+      const subtotal = roundMoney(option.price * quantity);
+      return {
+        product,
+        item: {
+          product: product._id,
+          name: `${product.name} — ${option.label}`,
+          sku: option.sku || product.sku || '',
+          type: 'unit',
+          image:
+            product.images?.find((image) => image.isPrimary)?.url || product.images?.[0]?.url || '',
+          quantity,
+          kg: 0,
+          unitPrice: option.price,
+          pricePerKg: 0,
+          optionId: option.id,
+          variantLabel: option.label,
+          optionWeightKg,
+          optionStockManaged: option.stockManaged,
+          stockSource,
+          subtotal,
+        },
+        categoryId: product.category ? String(product.category) : '',
+        weightKg: totalWeight,
+      };
     }
 
     if (product.type === PRODUCT_TYPES.BULK) {
@@ -167,6 +273,7 @@ async function resolveItems(rawItems = [], settings) {
           kg,
           unitPrice: 0,
           pricePerKg: product.pricePerKg,
+          stockSource: 'kg',
           subtotal,
         },
         categoryId: product.category ? String(product.category) : '',
@@ -202,6 +309,7 @@ async function resolveItems(rawItems = [], settings) {
         kg: 0,
         unitPrice,
         pricePerKg: 0,
+        stockSource: 'quantity',
         subtotal,
       },
       categoryId: product.category ? String(product.category) : '',
@@ -210,30 +318,65 @@ async function resolveItems(rawItems = [], settings) {
   });
 }
 
+function stockUpdateFor(item) {
+  const optionManaged = Boolean(item.optionId) && item.optionStockManaged;
+  if (optionManaged) {
+    return {
+      filter: {
+        options: {
+          $elemMatch: { _id: item.optionId, stock: { $gte: item.quantity } },
+        },
+      },
+      increment: { 'options.$.stock': -item.quantity },
+    };
+  }
+
+  const source =
+    item.optionId
+      ? item.stockSource === 'kg'
+        ? 'kg'
+        : 'quantity'
+      : item.type === PRODUCT_TYPES.BULK
+        ? 'kg'
+        : 'quantity';
+
+  if (source === 'kg') {
+    const weight = roundKg(
+      item.optionId ? (Number(item.optionWeightKg) || 0) * (Number(item.quantity) || 0) : item.kg
+    );
+    return {
+      filter: { stockKg: { $gte: weight } },
+      increment: { stockKg: -weight },
+      weight,
+    };
+  }
+
+  return {
+    filter: { stock: { $gte: item.quantity } },
+    increment: { stock: -item.quantity },
+  };
+}
+
 async function reserveStock(lines) {
   const reserved = [];
 
   for (const line of lines) {
-    const filter = {
-      _id: line.product._id,
-      status: 'activo',
-      ...(line.item.type === PRODUCT_TYPES.BULK
-        ? { stockKg: { $gte: line.item.kg } }
-        : { stock: { $gte: line.item.quantity } }),
-    };
-    const update =
-      line.item.type === PRODUCT_TYPES.BULK
-        ? { $inc: { stockKg: -line.item.kg } }
-        : { $inc: { stock: -line.item.quantity } };
+    const { filter, increment, weight } = stockUpdateFor(line.item);
+    const result = await Product.updateOne(
+      { _id: line.product._id, status: 'activo', ...filter },
+      { $inc: increment }
+    );
 
-    const result = await Product.updateOne(filter, update);
     if (result.modifiedCount !== 1) {
       await releaseStock(reserved);
       throw new AppError(
         `No hay stock suficiente de ${line.product.name}.`,
         409,
         'INSUFFICIENT_STOCK',
-        { productId: line.product._id.toString() }
+        {
+          productId: line.product._id.toString(),
+          ...(weight !== undefined ? { requested: weight } : {}),
+        }
       );
     }
     reserved.push(line);
@@ -245,10 +388,37 @@ async function reserveStock(lines) {
 async function releaseStock(lines = []) {
   await Promise.all(
     lines.map((line) => {
+      const item = line.item || line;
+      const optionManaged = Boolean(item.optionId) && item.optionStockManaged;
+
+      if (optionManaged) {
+        return Product.updateOne(
+          { _id: line.product?._id || line.product, 'options._id': item.optionId },
+          { $inc: { 'options.$.stock': Number(item.quantity) || 0 } }
+        );
+      }
+
+      const source =
+        item.optionId
+          ? item.stockSource === 'kg'
+            ? 'kg'
+            : 'quantity'
+          : item.type === PRODUCT_TYPES.BULK
+            ? 'kg'
+            : 'quantity';
+
       const update =
-        line.item?.type === PRODUCT_TYPES.BULK || line.type === PRODUCT_TYPES.BULK
-          ? { $inc: { stockKg: line.item?.kg ?? line.kg ?? 0 } }
-          : { $inc: { stock: line.item?.quantity ?? line.quantity ?? 0 } };
+        source === 'kg'
+          ? {
+              $inc: {
+                stockKg:
+                  item.optionId
+                    ? roundKg((Number(item.optionWeightKg) || 0) * (Number(item.quantity) || 0))
+                    : Number(item.kg) || 0,
+              },
+            }
+          : { $inc: { stock: Number(item.quantity) || 0 } };
+
       return Product.updateOne({ _id: line.product?._id || line.product }, update);
     })
   );

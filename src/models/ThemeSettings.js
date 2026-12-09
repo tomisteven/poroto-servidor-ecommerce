@@ -14,6 +14,11 @@ const colorsSchema = new mongoose.Schema(
     border: { type: String, default: '#e5e7eb' },
     success: { type: String, default: '#16a34a' },
     error: { type: String, default: '#dc2626' },
+    // Textos de la portada (hero).
+    heroTitle: { type: String, default: '#17212b' },
+    heroTitleAccent: { type: String, default: '#fc8b2c' },
+    heroSubtitle: { type: String, default: '#17212b' },
+    heroEyebrow: { type: String, default: '#17212b' },
   },
   { _id: false }
 );
@@ -25,6 +30,7 @@ const themeSettingsSchema = new mongoose.Schema(
     logoDark: { type: imageSchema, default: undefined },
     favicon: { type: imageSchema, default: undefined },
     ogImage: { type: imageSchema, default: undefined },
+    logoHeight: { type: Number, default: 48, min: 24, max: 96 },
     colors: { type: colorsSchema, default: () => ({}) },
     fonts: {
       heading: { type: String, default: 'Nunito' },

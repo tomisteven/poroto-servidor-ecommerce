@@ -29,6 +29,17 @@ const imageSchema = z
   .optional()
   .default(null);
 
+// Para actualizaciones parciales: si el campo no viene, no debe borrarse.
+const optionalImageSchema = z
+  .object({
+    url: z.string().trim().optional().default(''),
+    publicId: z.string().trim().min(1),
+    alt: z.string().trim().min(1).max(180),
+  })
+  .passthrough()
+  .nullable()
+  .optional();
+
 const videoSchema = z
   .object({
     url: z.string().trim().url('La URL del video no es válida'),
@@ -76,6 +87,9 @@ const bannerSchema = z.object({
   maskGradientAngle: z.coerce.number().min(0).max(360).optional().default(180),
   maskOverlayOpacity: z.coerce.number().min(0).max(100).optional().default(25),
   maskMediaOpacity: z.coerce.number().min(0).max(100).optional().default(100),
+  maskOutlineEnabled: z.boolean().optional().default(true),
+  maskOutlineColor: optionalString(20),
+  maskOutlineWidth: z.coerce.number().min(0).max(40).optional().default(8),
   darkOverlay: z.boolean().optional().default(true),
   buttonText: optionalString(80),
   buttonColor: optionalString(30),
@@ -192,6 +206,7 @@ const siteSettingsSchema = z.object({
   maintenance: z.record(z.string(), z.any()).optional(),
   whatsapp: z.record(z.string(), z.any()).optional(),
   globalTexts: z.record(z.string(), z.any()).optional(),
+  announcements: z.array(z.record(z.string(), z.any())).optional(),
 });
 
 const contentGenerationSchema = z
@@ -207,10 +222,11 @@ const contentGenerationSchema = z
   });
 
 const themeSettingsSchema = z.object({
-  logoLight: imageSchema,
-  logoDark: imageSchema,
-  favicon: imageSchema,
-  ogImage: imageSchema,
+  logoLight: optionalImageSchema,
+  logoDark: optionalImageSchema,
+  favicon: optionalImageSchema,
+  ogImage: optionalImageSchema,
+  logoHeight: z.coerce.number().min(24).max(96).optional(),
   colors: z.record(z.string(), z.string()).optional(),
   fonts: z.record(z.string(), z.string()).optional(),
   radius: z.record(z.string(), z.string()).optional(),

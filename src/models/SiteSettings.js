@@ -148,6 +148,16 @@ const emailTemplateSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const announcementSchema = new mongoose.Schema(
+  {
+    text: { type: String, trim: true, maxlength: 160, default: '' },
+    link: { type: String, trim: true, default: '' },
+    duration: { type: Number, min: 1, max: 60, default: 4 },
+    isActive: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
 const seoSchema = new mongoose.Schema(
   {
     defaultTitle: { type: String, trim: true, default: 'Poroto Petshop' },
@@ -185,6 +195,7 @@ const siteSettingsSchema = new mongoose.Schema(
       message: { type: String, trim: true, default: 'Hola, quiero hacer una consulta.' },
     },
     globalTexts: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
+    announcements: { type: [announcementSchema], default: [] },
   },
   baseSchemaOptions
 );

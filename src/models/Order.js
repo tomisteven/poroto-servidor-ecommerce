@@ -18,6 +18,12 @@ const orderItemSchema = new mongoose.Schema(
     kg: { type: Number, min: 0, default: 0 },
     unitPrice: { type: Number, min: 0, default: 0 },
     pricePerKg: { type: Number, min: 0, default: 0 },
+    // Presentación elegida (bolsa de 400 g, 1 kg, etc.).
+    optionId: { type: String, trim: true, default: '' },
+    variantLabel: { type: String, trim: true, default: '' },
+    optionWeightKg: { type: Number, min: 0, default: 0 },
+    optionStockManaged: { type: Boolean, default: false },
+    stockSource: { type: String, enum: ['quantity', 'kg', 'option'], default: 'quantity' },
     subtotal: { type: Number, min: 0, required: true },
   },
   { _id: true }

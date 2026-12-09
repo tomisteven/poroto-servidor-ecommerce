@@ -16,6 +16,20 @@ const productFaqSchema = new mongoose.Schema(
   { _id: true }
 );
 
+// Presentaciones del mismo producto (por ejemplo 400 g, 1,5 kg o 7,5 kg),
+// cada una con su propio precio y stock opcional.
+const productOptionSchema = new mongoose.Schema(
+  {
+    label: { type: String, required: true, trim: true, maxlength: 60 },
+    price: { type: Number, min: 0, required: true },
+    // null = usa el stock general del producto
+    stock: { type: Number, min: 0, default: null },
+    sku: { type: String, trim: true, default: '' },
+    isActive: { type: Boolean, default: true },
+  },
+  { _id: true }
+);
+
 const productSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 180 },
@@ -58,6 +72,9 @@ const productSchema = new mongoose.Schema(
     stockKg: { type: Number, min: 0, default: 0 },
     minStock: { type: Number, min: 0, default: 3 },
     minStockKg: { type: Number, min: 0, default: 2 },
+
+    // Presentaciones con precio propio (bolsas de distintos pesos, etc.).
+    options: { type: [productOptionSchema], default: [] },
 
     bulkMinKg: { type: Number, min: 0, default: null },
     bulkStepKg: { type: Number, min: 0, default: null },
