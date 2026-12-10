@@ -37,6 +37,8 @@ function buildMessage({ subscription, items = [], intro = '' }) {
   const contact = subscription.contact || {};
   const customerName = [contact.firstName, contact.lastName].filter(Boolean).join(' ');
   const deliveryDay = subscription.preferredDeliveryDay || 'A coordinar';
+  const monthlyTotal =
+    Number(subscription.billingPlan?.monthlyAmount) || Number(totals.total) || 0;
   const nextDeliveryDate = subscription.nextDeliveryDate
     ? new Intl.DateTimeFormat('es-AR', { dateStyle: 'long' }).format(
         new Date(subscription.nextDeliveryDate)
@@ -68,7 +70,7 @@ function buildMessage({ subscription, items = [], intro = '' }) {
       ? `Descuento: -${formatMoney(totals.discount)}`
       : null,
     `Envío: ${Number(totals.shipping) > 0 ? formatMoney(totals.shipping) : 'Sin costo'}`,
-    `Total del ciclo: ${formatMoney(totals.total)}`,
+    `Total mensual: ${formatMoney(monthlyTotal)}`,
     '',
     `Dirección: ${addressLine(subscription.address) || 'A coordinar'}`,
     subscription.notes ? `Notas: ${subscription.notes}` : null,

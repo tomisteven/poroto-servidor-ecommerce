@@ -36,7 +36,7 @@ describe('mensaje de WhatsApp para suscripciones', () => {
     });
     expect(message).toContain('Piedras sanitarias — 2 u.');
     expect(message).not.toContain('Piedras sanitarias — 2 u. — $');
-    expect(message).toContain('Total del ciclo');
+    expect(message).toContain('Total mensual');
   });
 
   test('en personalizadas muestra el subtotal de cada producto', () => {

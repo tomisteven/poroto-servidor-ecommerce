@@ -9,6 +9,7 @@ const {
   SubscriptionSettings,
 } = require('../src/models');
 const { quoteSubscription } = require('../src/services/subscriptionPricing.service');
+const { publicPlan } = require('../src/services/subscriptionPlan.service');
 const {
   createPlanSubscription,
 } = require('../src/services/planSubscription.service');
@@ -119,6 +120,43 @@ async function createFixture() {
 
   return { plan, piedras, food, snack };
 }
+
+describe('serialización pública de planes', () => {
+  test('mantiene la categoría al serializar un plan ya público', () => {
+    const categoryId = new mongoose.Types.ObjectId();
+    const plan = {
+      _id: new mongoose.Types.ObjectId(),
+      name: 'Piedras Premium',
+      slug: 'piedras-premium',
+      category: {
+        _id: categoryId,
+        name: 'Piedras sanitarias',
+        slug: 'piedras',
+        description: 'Reposición del arenero.',
+        order: 1,
+      },
+      templateItems: [],
+      priceVariants: [],
+      isActive: true,
+    };
+
+    const once = publicPlan(plan);
+    const twice = publicPlan(once);
+
+    expect(once.category).toMatchObject({
+      id: categoryId.toString(),
+      name: 'Piedras sanitarias',
+      description: 'Reposición del arenero.',
+      order: 1,
+    });
+    expect(twice.category).toMatchObject({
+      id: categoryId.toString(),
+      name: 'Piedras sanitarias',
+      description: 'Reposición del arenero.',
+      order: 1,
+    });
+  });
+});
 
 describe('planes predeterminados y costos', () => {
   test('cotiza variante de alimento + extras y calcula costo/ganancia', async () => {

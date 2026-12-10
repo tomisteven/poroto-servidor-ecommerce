@@ -9,31 +9,21 @@ const { notifySubscriptionEvent } = require('./subscriptionNotification.service'
 const { revalidate } = require('./revalidate.service');
 const { buildSubscriptionWhatsApp } = require('./subscriptionWhatsApp.service');
 
-function weeksInCurrentMonth(now = new Date()) {
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const weekday = now.getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  let count = 0;
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    if (new Date(year, month, day).getDay() === weekday) count += 1;
-  }
-  return Math.max(count, 1);
-}
+const WEEKS_PER_MONTH = 4;
 
 function buildBillingPlan({ totals, frequencyWeeks, billingCycle, now }) {
   const frequency = Math.max(Number(frequencyWeeks) || 1, 1);
-  const weeks = weeksInCurrentMonth(now);
   const cycleTotal = roundMoney(totals.total);
   const regularCycleTotal = roundMoney(totals.subtotal + (Number(totals.shipping) || 0));
+  const monthlyFactor = WEEKS_PER_MONTH / frequency;
   const weeklyAmount = roundMoney(cycleTotal / frequency);
   const regularWeeklyAmount = roundMoney(regularCycleTotal / frequency);
-  const monthlyAmount = Math.round((cycleTotal / frequency) * weeks);
-  const regularMonthlyAmount = Math.round((regularCycleTotal / frequency) * weeks);
+  const monthlyAmount = roundMoney(cycleTotal * monthlyFactor);
+  const regularMonthlyAmount = roundMoney(regularCycleTotal * monthlyFactor);
 
   return {
     cycle: billingCycle === 'weekly' ? 'weekly' : 'monthly',
-    weeksInMonth: weeks,
+    weeksInMonth: WEEKS_PER_MONTH,
     weeklyAmount,
     monthlyAmount,
     regularWeeklyAmount,

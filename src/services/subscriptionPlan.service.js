@@ -6,61 +6,53 @@ const { resolveImage } = require('./media.service');
 const { revalidate } = require('./revalidate.service');
 const { SUBSCRIPTION_FREQUENCIES } = require('../config/constants');
 
+function serializeCategoryRef(category) {
+  if (!category) return null;
+  if (typeof category === 'string') {
+    return { id: category, name: '', slug: '', description: '', order: 0 };
+  }
+  const id = category._id || category.id;
+  if (!id) return null;
+  return {
+    id: String(id),
+    name: category.name || '',
+    slug: category.slug || '',
+    description: category.description || '',
+    order: Number(category.order) || 0,
+  };
+}
+
+function serializeProductRef(product) {
+  if (!product) return null;
+  if (typeof product === 'string') return { id: product };
+  const id = product._id || product.id;
+  if (!id) return null;
+  return {
+    id: String(id),
+    name: product.name || '',
+    slug: product.slug || '',
+  };
+}
+
 function serializePlan(plan) {
   if (!plan) return null;
   return {
     ...plan,
     id: plan._id ? plan._id.toString() : plan.id,
     _id: undefined,
-    category:
-      plan.category && plan.category._id
-        ? {
-            id: plan.category._id.toString(),
-            name: plan.category.name,
-            slug: plan.category.slug,
-          }
-        : plan.category
-          ? { id: String(plan.category) }
-          : null,
+    category: serializeCategoryRef(plan.category),
     templateItems: (plan.templateItems || []).map((item) => ({
       ...item,
       id: item._id ? item._id.toString() : item.id,
       _id: undefined,
-      product:
-        item.product && item.product._id
-          ? {
-              id: item.product._id.toString(),
-              name: item.product.name,
-              slug: item.product.slug,
-            }
-          : item.product
-            ? { id: String(item.product) }
-            : null,
-      category:
-        item.category && item.category._id
-          ? {
-              id: item.category._id.toString(),
-              name: item.category.name,
-              slug: item.category.slug,
-            }
-          : item.category
-            ? { id: String(item.category) }
-            : null,
+      product: serializeProductRef(item.product),
+      category: serializeCategoryRef(item.category),
     })),
     priceVariants: (plan.priceVariants || []).map((variant) => ({
       ...variant,
       id: variant._id ? variant._id.toString() : variant.id,
       _id: undefined,
-      product:
-        variant.product && variant.product._id
-          ? {
-              id: variant.product._id.toString(),
-              name: variant.product.name,
-              slug: variant.product.slug,
-            }
-          : variant.product
-            ? { id: String(variant.product) }
-            : null,
+      product: serializeProductRef(variant.product),
     })),
   };
 }
@@ -164,7 +156,7 @@ async function preparePlanData(data, existing = null) {
 async function listPlans({ includeInactive = false } = {}) {
   const filter = includeInactive ? {} : { isActive: true };
   const plans = await SubscriptionPlan.find(filter)
-    .populate('category', 'name slug')
+    .populate('category', 'name slug description order')
     .populate('templateItems.category', 'name slug')
     .populate('templateItems.product', 'name slug type price pricePerKg weightKg')
     .populate('priceVariants.product', 'name slug type price pricePerKg weightKg')
@@ -187,7 +179,7 @@ async function listPlans({ includeInactive = false } = {}) {
 
 async function getPlan(id) {
   const plan = await SubscriptionPlan.findById(id)
-    .populate('category', 'name slug')
+    .populate('category', 'name slug description order')
     .populate('templateItems.category', 'name slug')
     .populate('templateItems.product', 'name slug type price pricePerKg weightKg')
     .populate('priceVariants.product', 'name slug type price pricePerKg weightKg')
