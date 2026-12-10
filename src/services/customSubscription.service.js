@@ -6,7 +6,7 @@ const { roundMoney } = require('./shipping.service');
 const { quoteSubscription, currentUnitPrice, activeOffer } = require('./subscriptionPricing.service');
 const { getSubscriptionSettings, assertFrequencyAllowed } = require('./subscriptionSettings.service');
 const { notifySubscriptionEvent } = require('./subscriptionNotification.service');
-const { addDays } = require('./subscriptionDelivery.service');
+const { nextPreferredDeliveryDate } = require('./subscriptionDelivery.service');
 const { revalidate } = require('./revalidate.service');
 
 const CATALOG_CATEGORY_PRIORITY = {
@@ -158,6 +158,7 @@ async function createCustomSubscription({
   user = null,
   termsAccepted = false,
   consentAccepted = false,
+  preferredDeliveryDay = '',
   paymentMethod = 'transferencia',
 }) {
   if (!termsAccepted) {
@@ -195,6 +196,13 @@ async function createCustomSubscription({
     validateStock: true,
   });
 
+  const nextDeliveryDate = nextPreferredDeliveryDate({
+    from: now,
+    preferredDay: preferredDeliveryDay,
+    allowedDays: settings.deliveryDays || [],
+    minimumDaysAhead: 1,
+  });
+
   const subscription = await Subscription.create({
     user: user?._id || null,
     contact: normalizeContact(contact),
@@ -211,7 +219,10 @@ async function createCustomSubscription({
     }),
     status: 'pending',
     nextBillingDate: now,
-    nextDeliveryDate: addDays(now, 2),
+    nextDeliveryDate,
+    deliveriesCount: 0,
+    billingPeriod: billingCycle === 'weekly' ? 'weekly' : 'monthly',
+    preferredDeliveryDay: String(preferredDeliveryDay || '').trim(),
     address,
     zone: quote.shippingQuote?.zoneLabel || address.city || '',
     shippingQuote: quote.shippingQuote,
@@ -222,6 +233,12 @@ async function createCustomSubscription({
       discount: quote.totals.discount,
       shipping: quote.totals.shipping,
       total: quote.totals.total,
+      productCost: quote.totals.productCost,
+      shippingCost: quote.totals.shippingCost,
+      profit: quote.totals.profit,
+      margin: quote.totals.margin,
+      costComplete: quote.totals.costComplete,
+      costSource: quote.totals.costSource,
       calculatedAt: quote.totals.calculatedAt,
     },
     deliveryWindow: settings.defaultDeliveryWindow || '',

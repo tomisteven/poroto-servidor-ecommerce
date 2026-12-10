@@ -2,7 +2,7 @@ const Product = require('../models/Product');
 const SiteSettings = require('../models/SiteSettings');
 const AppError = require('../utils/AppError');
 const { PRODUCT_TYPES } = require('../config/constants');
-const { roundMoney, quoteShipping } = require('./shipping.service');
+const { roundMoney } = require('./shipping.service');
 const { getSubscriptionSettings } = require('./subscriptionSettings.service');
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -89,6 +89,12 @@ function buildSubscriptionItem(product, raw = {}, { now = new Date(), bulkConfig
       sku: product.sku || '',
       unitPrice,
       pricePerKg: 0,
+      unitCost: product.cost === null || product.cost === undefined ? null : Number(product.cost) || 0,
+      costPerKg: null,
+      costSubtotal:
+        product.cost === null || product.cost === undefined
+          ? null
+          : roundMoney((Number(product.cost) || 0) * quantity),
       subtotal: roundMoney(unitPrice * quantity),
       snapshotAt: now,
       weightKg: (Number(product.weightKg) || 0) * quantity,
@@ -103,6 +109,14 @@ function buildSubscriptionItem(product, raw = {}, { now = new Date(), bulkConfig
   if (pricePerKg <= 0) {
     throw new AppError(`El producto ${product.name} no tiene precio por kilo.`, 422, 'INVALID_PRICE');
   }
+  const fallbackCostPerKg =
+    product.type === PRODUCT_TYPES.UNIT && Number(product.weightKg) > 0 && product.cost != null
+      ? roundMoney((Number(product.cost) || 0) / Number(product.weightKg))
+      : null;
+  const costPerKg =
+    product.costPerKg !== null && product.costPerKg !== undefined
+      ? Number(product.costPerKg) || 0
+      : fallbackCostPerKg;
   const stockKg = Number(product.stockKg) || 0;
 
   const minKg = Number(product.bulkMinKg ?? bulkConfig.minKg ?? 0.5);
@@ -155,6 +169,9 @@ function buildSubscriptionItem(product, raw = {}, { now = new Date(), bulkConfig
     sku: product.sku || '',
     unitPrice: 0,
     pricePerKg,
+    unitCost: null,
+    costPerKg: costPerKg == null ? null : Number(costPerKg),
+    costSubtotal: costPerKg == null ? null : roundMoney(Number(costPerKg) * kg),
     subtotal: roundMoney(pricePerKg * kg),
     snapshotAt: now,
     weightKg: product.type === PRODUCT_TYPES.BULK ? (Number(product.weightKg) || 1) * kg : kg,
@@ -162,31 +179,84 @@ function buildSubscriptionItem(product, raw = {}, { now = new Date(), bulkConfig
 }
 
 function effectiveDiscountPercent({ plan = {}, settings = {}, siteSettings = {}, paymentMethod = 'payment_link' }) {
+  const isCustom = Boolean(plan.isCustom) || plan.type === 'personalizado';
   const planDiscount = Number(plan.discountPercent) || 0;
-  const subscriberDiscount = planDiscount > 0
-    ? planDiscount
-    : Number(settings.subscriberDiscountPercent) || 0;
-  const transferDiscount =
-    paymentMethod === 'transferencia'
-      ? Number(siteSettings?.payments?.transferDiscountPercent) || 0
-      : 0;
+  const subscriberDiscount = isCustom
+    ? Number(settings.customDiscountPercent) || planDiscount || 25
+    : plan.applySubscriberDiscount === false
+      ? 0
+      : Number(settings.subscriberDiscountPercent) || 0;
+  const baseDiscount = planDiscount > 0 ? planDiscount : subscriberDiscount;
 
-  return Math.min(Math.max(planDiscount > 0 ? planDiscount : subscriberDiscount, transferDiscount), 100);
+  // Los planes fijos ya tienen un precio comercial cerrado. El descuento
+  // por transferencia se aplica en el checkout normal, no en suscripciones.
+  return Math.min(Math.max(baseDiscount, 0), 100);
+}
+
+function sumItemCost(items = []) {
+  const costs = items.map((item) => {
+    if (item.costSubtotal === null || item.costSubtotal === undefined) return null;
+    return Number(item.costSubtotal) || 0;
+  });
+  const complete = costs.length > 0 && costs.every((cost) => cost !== null);
+  return {
+    complete,
+    value: complete ? roundMoney(costs.reduce((sum, cost) => sum + cost, 0)) : null,
+  };
 }
 
 function calculateSubscriptionTotals({
   items = [],
+  subtotal: subtotalOverride,
   shippingCost = 0,
+  shippingActualCost = 0,
+  productCost: productCostOverride,
+  costEstimate = null,
+  discountPercent: discountPercentOverride,
   plan = {},
   settings = {},
   siteSettings = {},
   paymentMethod = 'payment_link',
 }) {
-  const subtotal = roundMoney(items.reduce((sum, item) => sum + (Number(item.subtotal) || 0), 0));
-  const discountPercent = effectiveDiscountPercent({ plan, settings, siteSettings, paymentMethod });
+  const itemsSubtotal = roundMoney(
+    (items || []).reduce((sum, item) => sum + (Number(item.subtotal) || 0), 0)
+  );
+  const subtotal =
+    subtotalOverride === null || subtotalOverride === undefined
+      ? itemsSubtotal
+      : roundMoney(subtotalOverride);
+  const discountPercent =
+    discountPercentOverride === null || discountPercentOverride === undefined
+      ? effectiveDiscountPercent({ plan, settings, siteSettings, paymentMethod })
+      : Number(discountPercentOverride) || 0;
   const discount = roundMoney((subtotal * discountPercent) / 100);
   const shipping = roundMoney(shippingCost);
   const total = roundMoney(Math.max(subtotal - discount, 0) + shipping);
+  const itemCost = sumItemCost(items);
+
+  let productCost =
+    productCostOverride === null || productCostOverride === undefined
+      ? itemCost.value
+      : roundMoney(productCostOverride);
+  let costComplete = itemCost.complete;
+  let costSource = costComplete ? 'catalog' : 'incomplete';
+
+  if (!costComplete && costEstimate !== null && costEstimate !== undefined) {
+    productCost = roundMoney(Number(costEstimate) || 0);
+    costSource = 'estimate';
+  } else if (!costComplete) {
+    productCost = null;
+  }
+
+  const actualShipping = roundMoney(
+    shippingActualCost === null || shippingActualCost === undefined
+      ? 0
+      : shippingActualCost
+  );
+  const profit =
+    productCost === null ? null : roundMoney(total - productCost - actualShipping);
+  const margin =
+    profit === null || total <= 0 ? null : Math.round((profit / total) * 1000) / 10;
 
   return {
     subtotal,
@@ -194,6 +264,12 @@ function calculateSubscriptionTotals({
     discountPercent,
     shipping,
     total,
+    productCost,
+    shippingCost: actualShipping,
+    profit,
+    margin,
+    costComplete,
+    costSource,
     calculatedAt: new Date(),
   };
 }
@@ -247,6 +323,178 @@ function nextCycleDates({ frequencyWeeks, from = new Date(), deliveryOffsetDays 
   return { nextBillingDate, nextDeliveryDate };
 }
 
+function refId(value) {
+  if (!value) return '';
+  if (typeof value === 'string') return value;
+  if (value._id) return value._id.toString();
+  if (value.id) return value.id.toString();
+  return '';
+}
+
+function resolvePlanPriceVariant(plan = {}, variantKey = '') {
+  const variants = Array.isArray(plan.priceVariants) ? plan.priceVariants : [];
+  if (!variants.length) return null;
+  const requested = String(variantKey || '').trim();
+  const selected = requested
+    ? variants.find((variant) => String(variant.key) === requested || String(variant.label) === requested)
+    : variants.length === 1
+      ? variants[0]
+      : null;
+  if (!selected) {
+    throw new AppError(
+      'Elegí el alimento para este plan.',
+      422,
+      'PLAN_VARIANT_REQUIRED',
+      { variants: variants.map((variant) => ({ key: variant.key, label: variant.label, price: variant.price })) }
+    );
+  }
+  return selected;
+}
+
+function cadenceDue(cadence = 'every_delivery', cycleIndex = 0) {
+  if (cadence === 'bimonthly') return cycleIndex % 2 === 0;
+  if (cadence === 'once') return cycleIndex === 0;
+  return true;
+}
+
+async function buildPlanItems({
+  plan,
+  variantKey = '',
+  extras = [],
+  selectedChoices = {},
+  cycleIndex = 0,
+  now = new Date(),
+  bulkConfig = {},
+  validateStock = false,
+} = {}) {
+  const variant = resolvePlanPriceVariant(plan, variantKey);
+  const requests = [];
+
+  if (variant?.product) {
+    requests.push({
+      productId: refId(variant.product),
+      modality: 'kilo',
+      quantity: Math.max(Number(variant.foodWeightKg) || 1, 0.1),
+      variant: variant.label || '',
+      scope: 'base',
+    });
+  }
+
+  for (const component of plan.templateItems || []) {
+    if (!component || component.role === 'food' || component.choiceGroup === 'food') continue;
+    if (!cadenceDue(component.cadence, cycleIndex)) continue;
+
+    const choiceValue =
+      selectedChoices?.[component.choiceGroup] ||
+      selectedChoices?.[component.slot] ||
+      '';
+    const productId = refId(component.product) || refId(choiceValue);
+    if (!productId) {
+      if (component.required) {
+        throw new AppError(
+          `Elegí ${component.label || 'un producto del plan'} para continuar.`,
+          422,
+          'PLAN_COMPONENT_REQUIRED',
+          { slot: component.slot, label: component.label }
+        );
+      }
+      continue;
+    }
+
+    requests.push({
+      productId,
+      modality: component.modality === 'any' ? undefined : component.modality,
+      quantity: Math.max(Number(component.quantity) || 1, 0),
+      amount: Math.max(Number(component.minAmount) || 0, 0),
+      variant: component.label || '',
+      scope: 'base',
+    });
+  }
+
+  if (extras.length && plan.allowExtras === false) {
+    throw new AppError('Este plan no permite agregar productos extra.', 422, 'EXTRAS_NOT_ALLOWED');
+  }
+  for (const extra of extras) {
+    requests.push({
+      productId: refId(extra.productId || extra.product),
+      modality: extra.modality,
+      quantity: Math.max(Number(extra.quantity || extra.kg) || 0, 0),
+      amount: Math.max(Number(extra.amount) || 0, 0),
+      variant: extra.variant || '',
+      scope: 'extra',
+    });
+  }
+
+  if (!requests.length) {
+    throw new AppError('El plan no tiene productos configurados.', 422, 'PLAN_WITHOUT_COMPONENTS');
+  }
+
+  // Validar todos los pedidos antes de deduplicar: el mismo producto puede
+  // aparecer como componente del plan y como extra.
+  if (requests.some((request) => !/^[a-f0-9]{24}$/i.test(String(request.productId || '')))) {
+    throw new AppError('Hay un producto inválido en el plan.', 422, 'INVALID_PRODUCT');
+  }
+  const ids = [...new Set(requests.map((request) => request.productId))];
+
+  const products = await Product.find({ _id: { $in: ids }, status: 'activo' }).lean();
+  const byId = new Map(products.map((product) => [product._id.toString(), product]));
+
+  const built = requests.map((request) => {
+    const product = byId.get(request.productId);
+    if (!product) {
+      throw new AppError('Uno de los productos del plan no está disponible.', 409, 'PRODUCT_UNAVAILABLE');
+    }
+    return {
+      item: buildSubscriptionItem(product, request, {
+        now,
+        bulkConfig,
+        validateStock,
+      }),
+      scope: request.scope,
+    };
+  });
+
+  const items = built.map((row) => row.item);
+  const extrasSubtotal = roundMoney(
+    built
+      .filter((row) => row.scope === 'extra')
+      .reduce((sum, row) => sum + (Number(row.item.subtotal) || 0), 0)
+  );
+
+  return { items, variant, extrasSubtotal };
+}
+
+function quoteSubscriptionShipping({ plan = {}, discountedSubtotal = 0, settings = {} }) {
+  const fee =
+    settings.shippingFee === null || settings.shippingFee === undefined
+      ? 1500
+      : Number(settings.shippingFee) || 0;
+  const actualCost =
+    settings.shippingCost === null || settings.shippingCost === undefined
+      ? fee
+      : Number(settings.shippingCost) || 0;
+  const threshold =
+    settings.freeShippingMin === null || settings.freeShippingMin === undefined
+      ? 30000
+      : Number(settings.freeShippingMin) || 0;
+  const freeByPlan = Boolean(plan.freeShipping);
+  const freeByThreshold = threshold > 0 && Number(discountedSubtotal) >= threshold;
+  const free = freeByPlan || freeByThreshold;
+
+  return {
+    deliveryMethod: 'delivery',
+    cost: free ? 0 : roundMoney(fee),
+    fee: roundMoney(fee),
+    threshold: roundMoney(threshold),
+    freeShippingApplied: free,
+    freeByPlan,
+    freeByThreshold,
+    actualCost: roundMoney(actualCost),
+    pending: false,
+    zoneLabel: '',
+  };
+}
+
 async function quoteSubscription({
   plan,
   items = [],
@@ -255,12 +503,13 @@ async function quoteSubscription({
   settings: providedSettings,
   allowUnquotedShipping = false,
   validateStock = false,
+  variantKey = '',
+  extras = [],
+  selectedChoices = {},
+  cycleIndex = 0,
 } = {}) {
   if (!plan?._id && !plan?.id) {
     throw new AppError('Elegí un plan de suscripción.', 422, 'SUBSCRIPTION_PLAN_REQUIRED');
-  }
-  if (!Array.isArray(items) || items.length === 0) {
-    throw new AppError('Agregá al menos un producto.', 422, 'SUBSCRIPTION_ITEMS_REQUIRED');
   }
 
   const [siteSettings, settings] = await Promise.all([
@@ -268,86 +517,104 @@ async function quoteSubscription({
     providedSettings || getSubscriptionSettings(),
   ]);
 
-  const ids = [...new Set(items.map((item) => String(item.productId || item.product || '')))];
-  if (ids.some((id) => !/^[a-f0-9]{24}$/i.test(id))) {
-    throw new AppError('Hay un producto inválido.', 422, 'INVALID_PRODUCT');
-  }
-
-  const products = await Product.find({ _id: { $in: ids }, status: 'activo' }).lean();
-  const byId = new Map(products.map((product) => [product._id.toString(), product]));
   const now = new Date();
-  const builtItems = items.map((item) => {
-    const product = byId.get(String(item.productId || item.product));
-    if (!product) {
-      throw new AppError('Uno de los productos no está disponible.', 409, 'PRODUCT_UNAVAILABLE');
+  let builtItems = [];
+  let variant = null;
+  let extrasSubtotal = 0;
+
+  if (plan.isCustom || plan.type === 'personalizado') {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new AppError('Agregá al menos un producto.', 422, 'SUBSCRIPTION_ITEMS_REQUIRED');
     }
-    return buildSubscriptionItem(product, item, {
+    const ids = [...new Set(items.map((item) => String(item.productId || item.product || '')))];
+    if (ids.some((id) => !/^[a-f0-9]{24}$/i.test(id))) {
+      throw new AppError('Hay un producto inválido.', 422, 'INVALID_PRODUCT');
+    }
+    const products = await Product.find({ _id: { $in: ids }, status: 'activo' }).lean();
+    const byId = new Map(products.map((product) => [product._id.toString(), product]));
+    builtItems = items.map((item) => {
+      const product = byId.get(String(item.productId || item.product));
+      if (!product) {
+        throw new AppError('Uno de los productos no está disponible.', 409, 'PRODUCT_UNAVAILABLE');
+      }
+      return buildSubscriptionItem(product, item, {
+        now,
+        bulkConfig: siteSettings?.bulk || {},
+        validateStock,
+      });
+    });
+  } else {
+    const built = await buildPlanItems({
+      plan,
+      variantKey,
+      extras,
+      selectedChoices,
+      cycleIndex,
       now,
       bulkConfig: siteSettings?.bulk || {},
       validateStock,
     });
-  });
-
-  const estimatedSubtotal = roundMoney(
-    builtItems.reduce((sum, item) => sum + item.subtotal, 0)
-  );
-  const fixedPrice = Math.max(Number(plan.price) || 0, 0);
-  const pricingSubtotal = fixedPrice > 0 ? roundMoney(fixedPrice) : estimatedSubtotal;
-  const weightKg = builtItems.reduce((sum, item) => sum + (item.weightKg || 0), 0);
-  let shipping;
-  try {
-    shipping = await quoteShipping({
-      deliveryMethod: 'delivery',
-      ...address,
-      subtotal: pricingSubtotal,
-      weightKg,
-    });
-  } catch (error) {
-    if (!allowUnquotedShipping) throw error;
-    shipping = {
-      cost: 0,
-      distanceKm: null,
-      zoneLabel: address.city || '',
-      pending: true,
-      message: error.message,
-    };
+    builtItems = built.items;
+    variant = built.variant;
+    extrasSubtotal = Number(built.extrasSubtotal) || 0;
   }
 
-  const shippingCost =
-    shipping.distanceKm != null &&
-    shipping.distanceKm <= (Number(settings.freeShippingRadiusKm) || 0)
-      ? 0
-      : shipping.cost;
-
-  const totals =
-    fixedPrice > 0
-      ? {
-          subtotal: pricingSubtotal,
-          discount: 0,
-          discountPercent: 0,
-          shipping: roundMoney(shippingCost),
-          total: roundMoney(pricingSubtotal + shippingCost),
-          calculatedAt: new Date(),
-        }
-      : calculateSubscriptionTotals({
-          items: builtItems,
-          shippingCost,
-          plan,
-          settings,
-          siteSettings,
-          paymentMethod,
-        });
+  const itemSubtotal = roundMoney(
+    builtItems.reduce((sum, item) => sum + (Number(item.subtotal) || 0), 0)
+  );
+  const variantPrice = variant ? Number(variant.price) || 0 : 0;
+  const planPrice = Math.max(Number(plan.price) || 0, 0);
+  const fixedPrice = variantPrice > 0 ? variantPrice : planPrice;
+  const useCatalogPrice = plan.priceMode === 'catalog';
+  const pricingSubtotal =
+    useCatalogPrice || fixedPrice <= 0
+      ? itemSubtotal
+      : roundMoney(fixedPrice + extrasSubtotal);
+  const discountPercent = effectiveDiscountPercent({
+    plan,
+    settings,
+    siteSettings,
+    paymentMethod,
+  });
+  const discount = roundMoney((pricingSubtotal * discountPercent) / 100);
+  const discountedSubtotal = Math.max(pricingSubtotal - discount, 0);
+  const shipping = quoteSubscriptionShipping({
+    plan,
+    discountedSubtotal,
+    settings,
+  });
+  const totals = calculateSubscriptionTotals({
+    items: builtItems,
+    subtotal: pricingSubtotal,
+    shippingCost: shipping.cost,
+    shippingActualCost: shipping.actualCost,
+    costEstimate: plan.costEstimate,
+    plan,
+    settings,
+    siteSettings,
+    paymentMethod,
+    discountPercent,
+  });
 
   return {
     items: builtItems,
     totals,
     shippingQuote: {
       ...shipping,
-      cost: shippingCost,
-      freeShippingApplied: !shipping.pending && shippingCost === 0,
+      address,
+      actualCost: undefined,
     },
+    priceVariant: variant
+      ? {
+          key: variant.key,
+          label: variant.label,
+          price: Number(variant.price) || 0,
+          foodWeightKg: Number(variant.foodWeightKg) || 0,
+        }
+      : null,
     frequencyWeeks: null,
     paymentMethod,
+    cycleIndex,
   };
 }
 
@@ -363,4 +630,7 @@ module.exports = {
   addWeeks,
   nextCycleDates,
   quoteSubscription,
+  resolvePlanPriceVariant,
+  buildPlanItems,
+  quoteSubscriptionShipping,
 };

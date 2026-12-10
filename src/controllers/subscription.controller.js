@@ -1,12 +1,31 @@
 const asyncHandler = require('../utils/asyncHandler');
 const { logAudit } = require('../services/audit.service');
 const planService = require('../services/subscriptionPlan.service');
+const categoryService = require('../services/subscriptionCategory.service');
 const adminSubscriptionService = require('../services/adminSubscription.service');
 const settingsService = require('../services/subscriptionSettings.service');
 const aiContent = require('../services/aiContent.service');
 
 const listPlans = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { items: await planService.listPlans({ includeInactive: true }) } });
+});
+
+const listCategories = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: { items: await categoryService.listCategories() } });
+});
+
+const createCategory = asyncHandler(async (req, res) => {
+  const category = await categoryService.createCategory(req.body);
+  res.status(201).json({ success: true, data: { category } });
+});
+
+const updateCategory = asyncHandler(async (req, res) => {
+  const category = await categoryService.updateCategory(req.params.id, req.body);
+  res.json({ success: true, data: { category } });
+});
+
+const deleteCategory = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await categoryService.deleteCategory(req.params.id) });
 });
 
 const getPlan = asyncHandler(async (req, res) => {
@@ -192,6 +211,10 @@ const updateSettings = asyncHandler(async (req, res) => {
 
 module.exports = {
   listPlans,
+  listCategories,
+  createCategory,
+  updateCategory,
+  deleteCategory,
   getPlan,
   generatePlanSeo,
   createPlan,

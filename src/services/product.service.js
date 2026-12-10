@@ -168,6 +168,10 @@ function normalizeProductOptions(options = []) {
       const normalized = {
         label: formatOptionLabel(option.label),
         price: Math.max(Number(option.price) || 0, 0),
+        cost:
+          option.cost === '' || option.cost === null || option.cost === undefined
+            ? null
+            : Math.max(Number(option.cost) || 0, 0),
         stock:
           option.stock === '' || option.stock === null || option.stock === undefined
             ? null

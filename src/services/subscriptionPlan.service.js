@@ -12,10 +12,30 @@ function serializePlan(plan) {
     ...plan,
     id: plan._id ? plan._id.toString() : plan.id,
     _id: undefined,
+    category:
+      plan.category && plan.category._id
+        ? {
+            id: plan.category._id.toString(),
+            name: plan.category.name,
+            slug: plan.category.slug,
+          }
+        : plan.category
+          ? { id: String(plan.category) }
+          : null,
     templateItems: (plan.templateItems || []).map((item) => ({
       ...item,
       id: item._id ? item._id.toString() : item.id,
       _id: undefined,
+      product:
+        item.product && item.product._id
+          ? {
+              id: item.product._id.toString(),
+              name: item.product.name,
+              slug: item.product.slug,
+            }
+          : item.product
+            ? { id: String(item.product) }
+            : null,
       category:
         item.category && item.category._id
           ? {
@@ -27,7 +47,29 @@ function serializePlan(plan) {
             ? { id: String(item.category) }
             : null,
     })),
+    priceVariants: (plan.priceVariants || []).map((variant) => ({
+      ...variant,
+      id: variant._id ? variant._id.toString() : variant.id,
+      _id: undefined,
+      product:
+        variant.product && variant.product._id
+          ? {
+              id: variant.product._id.toString(),
+              name: variant.product.name,
+              slug: variant.product.slug,
+            }
+          : variant.product
+            ? { id: String(variant.product) }
+            : null,
+    })),
   };
+}
+
+function publicPlan(plan) {
+  const serialized = serializePlan(plan);
+  if (!serialized) return null;
+  const { costEstimate, applySubscriberDiscount, ...publicData } = serialized;
+  return publicData;
 }
 
 function normalizeTemplateItems(items = []) {
@@ -48,6 +90,7 @@ function normalizeTemplateItems(items = []) {
       ...item,
       slot,
       label: String(item.label || '').trim(),
+      product: item.product || null,
       category: item.category || null,
       species: item.species || 'todos',
       modality: item.modality || 'any',
@@ -55,6 +98,8 @@ function normalizeTemplateItems(items = []) {
       minAmount: Number(item.minAmount) || 0,
       required: item.required !== false,
       choiceGroup: String(item.choiceGroup || '').trim(),
+      cadence: item.cadence || 'every_delivery',
+      role: item.role || 'base',
       notes: String(item.notes || '').trim(),
     };
   });
@@ -69,6 +114,31 @@ async function preparePlanData(data, existing = null) {
   ];
   prepared.price = Math.max(Number(data.price) || 0, 0);
   prepared.isCustom = Boolean(data.isCustom);
+  prepared.category = data.category || null;
+  prepared.level = data.level || null;
+  prepared.priceMode = data.priceMode || 'fixed';
+  prepared.billingPeriod = data.billingPeriod || 'monthly';
+  prepared.deliveryFrequencyWeeks = Math.max(
+    Number(data.deliveryFrequencyWeeks) || 4,
+    1
+  );
+  prepared.allowExtras = data.allowExtras !== false;
+  prepared.applySubscriberDiscount = data.applySubscriberDiscount !== false;
+  prepared.costEstimate =
+    data.costEstimate === '' || data.costEstimate === null || data.costEstimate === undefined
+      ? null
+      : Math.max(Number(data.costEstimate) || 0, 0);
+  prepared.freeShipping = Boolean(data.freeShipping);
+  prepared.priceVariants = (data.priceVariants || [])
+    .map((variant, index) => ({
+      ...variant,
+      key: String(variant.key || toSlug(variant.label) || `variant-${index + 1}`),
+      label: String(variant.label || '').trim(),
+      product: variant.product || null,
+      price: Math.max(Number(variant.price) || 0, 0),
+      foodWeightKg: Math.max(Number(variant.foodWeightKg) || 0, 0),
+    }))
+    .filter((variant) => variant.label);
   prepared.templateItems = normalizeTemplateItems(data.templateItems || []);
   prepared.frequencies = [
     ...new Set(
@@ -94,7 +164,10 @@ async function preparePlanData(data, existing = null) {
 async function listPlans({ includeInactive = false } = {}) {
   const filter = includeInactive ? {} : { isActive: true };
   const plans = await SubscriptionPlan.find(filter)
+    .populate('category', 'name slug')
     .populate('templateItems.category', 'name slug')
+    .populate('templateItems.product', 'name slug type price pricePerKg weightKg')
+    .populate('priceVariants.product', 'name slug type price pricePerKg weightKg')
     .sort('order name')
     .lean();
 
@@ -114,7 +187,10 @@ async function listPlans({ includeInactive = false } = {}) {
 
 async function getPlan(id) {
   const plan = await SubscriptionPlan.findById(id)
+    .populate('category', 'name slug')
     .populate('templateItems.category', 'name slug')
+    .populate('templateItems.product', 'name slug type price pricePerKg weightKg')
+    .populate('priceVariants.product', 'name slug type price pricePerKg weightKg')
     .lean();
   if (!plan) throw new AppError('El plan no existe.', 404, 'SUBSCRIPTION_PLAN_NOT_FOUND');
   return serializePlan(plan);
@@ -171,6 +247,7 @@ async function deletePlan(id) {
 
 module.exports = {
   serializePlan,
+  publicPlan,
   listPlans,
   getPlan,
   createPlan,

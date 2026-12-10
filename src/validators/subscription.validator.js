@@ -4,6 +4,9 @@ const {
   SUBSCRIPTION_FREQUENCIES,
   SUBSCRIPTION_ITEM_MODALITIES,
   SUBSCRIPTION_PLAN_TYPES,
+  SUBSCRIPTION_LEVELS,
+  SUBSCRIPTION_COMPONENT_CADENCES,
+  SUBSCRIPTION_PRICE_MODES,
   SUBSCRIPTION_PAYMENT_METHODS,
 } = require('../config/constants');
 
@@ -56,6 +59,7 @@ const frequencySchema = z
 const planTemplateItemSchema = z.object({
   slot: optionalString(60),
   label: z.string().trim().min(2, 'Ingresá un nombre para el ítem').max(120),
+  product: nullableObjectId.default(null),
   category: nullableObjectId.default(null),
   species: z.enum([...SPECIES, 'todos']).optional().default('todos'),
   modality: z.enum([...SUBSCRIPTION_ITEM_MODALITIES, 'any']).optional().default('any'),
@@ -63,7 +67,17 @@ const planTemplateItemSchema = z.object({
   minAmount: z.coerce.number().min(0).optional().default(0),
   required: z.boolean().optional().default(true),
   choiceGroup: optionalString(60),
+  cadence: z.enum(SUBSCRIPTION_COMPONENT_CADENCES).optional().default('every_delivery'),
+  role: z.enum(['base', 'food', 'extra']).optional().default('base'),
   notes: optionalString(300),
+});
+
+const planPriceVariantSchema = z.object({
+  key: z.string().trim().min(1, 'Indicá una clave para la variante').max(80),
+  label: z.string().trim().min(1, 'Indicá el nombre de la variante').max(120),
+  product: nullableObjectId.default(null),
+  price: z.coerce.number().min(0).optional().default(0),
+  foodWeightKg: z.coerce.number().min(0).optional().default(1),
 });
 
 const subscriptionPlanSchema = z.object({
@@ -71,12 +85,25 @@ const subscriptionPlanSchema = z.object({
   slug: z.string().trim().max(140).optional(),
   description: optionalString(2000),
   type: z.enum(SUBSCRIPTION_PLAN_TYPES).optional().default('esencial'),
+  category: nullableObjectId.default(null),
+  level: z.enum(SUBSCRIPTION_LEVELS).nullable().optional().default(null),
   templateItems: z.array(planTemplateItemSchema).max(30).optional().default([]),
   frequencies: frequencySchema,
+  priceMode: z.enum(SUBSCRIPTION_PRICE_MODES).optional().default('fixed'),
   price: z.preprocess(
     (value) => (value === '' || value === null || value === undefined ? 0 : value),
     z.coerce.number().min(0).max(100000000)
   ).optional().default(0),
+  priceVariants: z.array(planPriceVariantSchema).max(20).optional().default([]),
+  billingPeriod: z.enum(['weekly', 'monthly']).optional().default('monthly'),
+  deliveryFrequencyWeeks: z.coerce.number().int().min(1).max(52).optional().default(4),
+  allowExtras: z.boolean().optional().default(true),
+  applySubscriberDiscount: z.boolean().optional().default(true),
+  costEstimate: z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? null : value),
+    z.coerce.number().min(0).nullable()
+  ).optional().default(null),
+  freeShipping: z.boolean().optional().default(false),
   includedItems: z
     .array(z.string().trim().min(1, 'Ingresá un ítem incluido').max(160))
     .max(20)
@@ -94,8 +121,13 @@ const subscriptionPlanSchema = z.object({
 
 const subscriptionSettingsSchema = z.object({
   subscriberDiscountPercent: z.coerce.number().min(0).max(100).optional().default(5),
+  customDiscountPercent: z.coerce.number().min(0).max(100).optional().default(25),
   frequencies: frequencySchema,
   freeShippingRadiusKm: z.coerce.number().min(0).max(200).optional().default(5),
+  shippingFee: z.coerce.number().min(0).max(1000000).optional().default(1500),
+  shippingCost: z.coerce.number().min(0).max(1000000).optional().default(1500),
+  freeShippingMin: z.coerce.number().min(0).max(100000000).optional().default(30000),
+  allowGuestSubscriptions: z.boolean().optional().default(true),
   billingLeadDays: z.coerce.number().int().min(0).max(30).optional().default(4),
   priceChangeThresholdPercent: z.coerce.number().min(0).max(100).optional().default(5),
   priceChangeNoticeDays: z.coerce.number().int().min(0).max(60).optional().default(7),
@@ -184,6 +216,14 @@ const subscriptionPaymentMarkSchema = z.object({
   note: optionalString(500),
 });
 
+const subscriptionCategorySchema = z.object({
+  name: z.string().trim().min(2, 'Ingresá el nombre de la categoría').max(120),
+  slug: z.string().trim().max(140).optional(),
+  description: optionalString(1000),
+  order: z.coerce.number().int().min(0).optional().default(0),
+  isActive: z.boolean().optional().default(true),
+});
+
 const subscriptionSeoGenerationSchema = z.object({
   name: z.string().trim().min(2, 'Ingresá el nombre del plan').max(120),
   description: optionalString(2000),
@@ -246,6 +286,7 @@ const customSubscriptionSchema = z.object({
   address: customAddressSchema,
   frequencyWeeks: z.coerce.number().int().min(1).max(52),
   billingCycle: z.enum(['weekly', 'monthly']).optional().default('monthly'),
+  preferredDeliveryDay: optionalString(40),
   items: z
     .array(customSubscriptionItemSchema)
     .min(1, 'Agregá al menos un producto')
@@ -259,13 +300,49 @@ const customSubscriptionSchema = z.object({
   }),
 });
 
+const planExtraSchema = z.object({
+  productId: objectId,
+  modality: z.enum(SUBSCRIPTION_ITEM_MODALITIES),
+  quantity: z.coerce.number().min(0).optional().default(0),
+  amount: z.coerce.number().min(0).optional().default(0),
+});
+
+const planSubscriptionBaseSchema = z.object({
+  variantKey: optionalString(80),
+  extras: z.array(planExtraSchema).max(20).optional().default([]),
+  selectedChoices: z.record(z.string(), z.string()).optional().default({}),
+  paymentMethod: z.enum(SUBSCRIPTION_PAYMENT_METHODS).optional().default('transferencia'),
+});
+
+const planSubscriptionQuoteSchema = planSubscriptionBaseSchema.extend({
+  address: customAddressSchema.partial().optional().default({}),
+});
+
+const planSubscriptionSchema = planSubscriptionBaseSchema.extend({
+  contact: customSubscriptionSchema.shape.contact,
+  address: customAddressSchema,
+  frequencyWeeks: z.coerce.number().int().min(1).max(52),
+  billingCycle: z.enum(['weekly', 'monthly']).optional().default('monthly'),
+  preferredDeliveryDay: optionalString(40),
+  notes: optionalString(1000),
+  termsAccepted: z.boolean().refine((value) => value === true, {
+    message: 'Tenés que aceptar los términos y condiciones',
+  }),
+  consentAccepted: z.boolean().refine((value) => value === true, {
+    message: 'Tenés que aceptar el guardado de tus datos',
+  }),
+});
+
 module.exports = {
   subscriptionPlanSchema,
+  subscriptionCategorySchema,
   subscriptionSettingsSchema,
   subscriptionActionSchema,
   subscriptionPaymentMarkSchema,
   subscriptionSeoGenerationSchema,
   customSubscriptionSchema,
+  planSubscriptionQuoteSchema,
+  planSubscriptionSchema,
   petProfileSchema,
   subscriptionPaymentMethodSchema,
   planTemplateItemSchema,

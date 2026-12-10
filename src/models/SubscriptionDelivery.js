@@ -18,6 +18,9 @@ const deliveryItemSchema = new mongoose.Schema(
     amount: { type: Number, min: 0, default: 0 },
     unitPrice: { type: Number, min: 0, default: 0 },
     pricePerKg: { type: Number, min: 0, default: 0 },
+    unitCost: { type: Number, min: 0, default: null },
+    costPerKg: { type: Number, min: 0, default: null },
+    costSubtotal: { type: Number, min: 0, default: null },
     subtotal: { type: Number, min: 0, default: 0 },
   },
   { _id: true }
@@ -34,7 +37,8 @@ const subscriptionDeliverySchema = new mongoose.Schema(
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      required: false,
+      default: null,
       index: true,
     },
     cycleLabel: { type: String, required: true, trim: true },
@@ -45,6 +49,12 @@ const subscriptionDeliverySchema = new mongoose.Schema(
     discount: { type: Number, min: 0, default: 0 },
     shipping: { type: Number, min: 0, default: 0 },
     total: { type: Number, min: 0, default: 0 },
+    productCost: { type: Number, min: 0, default: null },
+    shippingCost: { type: Number, min: 0, default: null },
+    profit: { type: Number, default: null },
+    margin: { type: Number, default: null },
+    costComplete: { type: Boolean, default: false },
+    costSource: { type: String, enum: ['catalog', 'estimate', 'incomplete', ''], default: '' },
     paymentStatus: {
       type: String,
       enum: SUBSCRIPTION_PAYMENT_STATUS,

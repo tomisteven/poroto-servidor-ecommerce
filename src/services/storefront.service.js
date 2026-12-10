@@ -10,7 +10,7 @@ const Post = require('../models/Post');
 const Faq = require('../models/Faq');
 const SiteSettings = require('../models/SiteSettings');
 const Redirect = require('../models/Redirect');
-const { listPlans } = require('./subscriptionPlan.service');
+const { listPlans, publicPlan } = require('./subscriptionPlan.service');
 const { getPublicSubscriptionSettings } = require('./subscriptionSettings.service');
 const AppError = require('../utils/AppError');
 const { parsePagination, buildPagination } = require('../utils/pagination');
@@ -732,7 +732,10 @@ async function getHome() {
         listPlans(),
         getPublicSubscriptionSettings(),
       ]);
-      item.data = { plans: plans.slice(0, limit), settings: subscriptionSettings };
+      item.data = {
+        plans: plans.map(publicPlan).slice(0, limit),
+        settings: subscriptionSettings,
+      };
     }
 
     if (section.type === 'featuredProducts') {

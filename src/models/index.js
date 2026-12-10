@@ -18,6 +18,7 @@ module.exports = {
   AuditLog: require('./AuditLog'),
   MediaAsset: require('./MediaAsset'),
   SubscriptionPlan: require('./SubscriptionPlan'),
+  SubscriptionCategory: require('./SubscriptionCategory'),
   PetProfile: require('./PetProfile'),
   Subscription: require('./Subscription'),
   SubscriptionDelivery: require('./SubscriptionDelivery'),

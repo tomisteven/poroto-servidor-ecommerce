@@ -69,7 +69,19 @@ const SUBSCRIPTION_PLAN_TYPES = Object.freeze([
   'completo_perro',
   'multi_mascota',
   'personalizado',
+  'piedras',
+  'piedras_comida',
+  'completo_accesorios',
 ]);
+
+const SUBSCRIPTION_LEVELS = Object.freeze(['basico', 'premium', 'completo']);
+const SUBSCRIPTION_COMPONENT_CADENCES = Object.freeze([
+  'every_delivery',
+  'monthly',
+  'bimonthly',
+  'once',
+]);
+const SUBSCRIPTION_PRICE_MODES = Object.freeze(['fixed', 'catalog']);
 
 const SUBSCRIPTION_STATUS = Object.freeze([
   'pending',
@@ -140,6 +152,9 @@ module.exports = {
   HOME_SECTION_TYPES,
   CONTENT_STATUS,
   SUBSCRIPTION_PLAN_TYPES,
+  SUBSCRIPTION_LEVELS,
+  SUBSCRIPTION_COMPONENT_CADENCES,
+  SUBSCRIPTION_PRICE_MODES,
   SUBSCRIPTION_STATUS,
   SUBSCRIPTION_FREQUENCIES,
   SUBSCRIPTION_ITEM_MODALITIES,

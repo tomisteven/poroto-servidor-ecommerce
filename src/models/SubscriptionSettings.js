@@ -5,11 +5,16 @@ const subscriptionSettingsSchema = new mongoose.Schema(
   {
     key: { type: String, default: 'subscriptions', unique: true, immutable: true },
     subscriberDiscountPercent: { type: Number, min: 0, max: 100, default: 5 },
+    customDiscountPercent: { type: Number, min: 0, max: 100, default: 25 },
     frequencies: {
       type: [Number],
       default: () => [1, 2, 4, 6, 8],
     },
     freeShippingRadiusKm: { type: Number, min: 0, default: 5 },
+    shippingFee: { type: Number, min: 0, default: 1500 },
+    shippingCost: { type: Number, min: 0, default: 1500 },
+    freeShippingMin: { type: Number, min: 0, default: 30000 },
+    allowGuestSubscriptions: { type: Boolean, default: true },
     billingLeadDays: { type: Number, min: 0, max: 30, default: 4 },
     priceChangeThresholdPercent: { type: Number, min: 0, max: 100, default: 5 },
     priceChangeNoticeDays: { type: Number, min: 0, max: 60, default: 7 },
@@ -21,7 +26,7 @@ const subscriptionSettingsSchema = new mongoose.Schema(
     },
     deliveryDays: {
       type: [String],
-      default: () => ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'],
+      default: () => ['Lunes', 'Viernes'],
     },
     deliveryWindows: {
       type: [String],

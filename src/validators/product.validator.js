@@ -63,6 +63,7 @@ const productOptionSchema = z.object({
     .transform((value) => (value ? value : undefined)),
   label: z.string().trim().min(1, 'Indicá el peso o la presentación').max(60),
   price: z.coerce.number().min(0, 'El precio no puede ser negativo'),
+  cost: nullableNumber.optional().default(null),
   stock: z.preprocess(
     (value) => (value === '' || value === null || value === undefined ? null : value),
     z.coerce.number().min(0).nullable()
@@ -96,6 +97,8 @@ const productSchema = z
     offerStartsAt: nullableDate.optional().default(null),
     offerEndsAt: nullableDate.optional().default(null),
     pricePerKg: requiredNumber.optional(),
+    cost: nullableNumber.optional().default(null),
+    costPerKg: nullableNumber.optional().default(null),
     saleByKg: z.boolean().optional().default(false),
 
     stock: z.coerce.number().int().min(0).optional().default(0),

@@ -2,10 +2,13 @@ const Product = require('../models/Product');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
 const SubscriptionDelivery = require('../models/SubscriptionDelivery');
 const AppError = require('../utils/AppError');
-const { roundMoney, quoteShipping } = require('./shipping.service');
+const { roundMoney } = require('./shipping.service');
 const {
   buildSubscriptionItem,
+  buildPlanItems,
   calculateSubscriptionTotals,
+  effectiveDiscountPercent,
+  quoteSubscriptionShipping,
   addWeeks,
 } = require('./subscriptionPricing.service');
 
@@ -17,6 +20,47 @@ function addDays(date, days) {
 
 function formatCycleLabel(date = new Date()) {
   return new Date(date).toISOString().slice(0, 10);
+}
+
+const DAY_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+function normalizeDayName(value = '') {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function nextWeekdayDate(from, preferredDay, allowedDays = []) {
+  const normalizedPreferred = normalizeDayName(preferredDay);
+  const allowed = (allowedDays || []).map(normalizeDayName).filter(Boolean);
+  const start = new Date(from);
+  if (Number.isNaN(start.getTime())) return null;
+
+  for (let offset = 0; offset <= 7; offset += 1) {
+    const candidate = addDays(start, offset);
+    const dayName = DAY_NAMES[candidate.getDay()];
+    if (normalizedPreferred) {
+      if (dayName === normalizedPreferred && (!allowed.length || allowed.includes(dayName))) {
+        return candidate;
+      }
+    } else if (!allowed.length || allowed.includes(dayName)) {
+      return candidate;
+    }
+  }
+
+  return addDays(start, 7);
+}
+
+function nextPreferredDeliveryDate({
+  from = new Date(),
+  preferredDay = '',
+  allowedDays = [],
+  minimumDaysAhead = 0,
+} = {}) {
+  const start = addDays(from, Math.max(Number(minimumDaysAhead) || 0, 0));
+  return nextWeekdayDate(start, preferredDay, allowedDays) || start;
 }
 
 function deliveryItemPayload(item) {
@@ -31,6 +75,9 @@ function deliveryItemPayload(item) {
     amount: Number(item.amount) || 0,
     unitPrice: Number(item.unitPrice) || 0,
     pricePerKg: Number(item.pricePerKg) || 0,
+    unitCost: item.unitCost ?? null,
+    costPerKg: item.costPerKg ?? null,
+    costSubtotal: item.costSubtotal ?? null,
     subtotal: Number(item.subtotal) || 0,
   };
 }
@@ -42,7 +89,12 @@ async function buildDeliverySnapshot({
   siteSettings = {},
   now = new Date(),
 }) {
-  if (!subscription?.items?.length) {
+  const planSnapshot =
+    subscription?.planSnapshot && Array.isArray(subscription.planSnapshot.templateItems)
+      ? subscription.planSnapshot
+      : null;
+
+  if (!planSnapshot && !subscription?.items?.length) {
     throw new AppError(
       'La suscripción no tiene ítems configurados.',
       422,
@@ -52,6 +104,7 @@ async function buildDeliverySnapshot({
 
   const resolvedPlan =
     plan ||
+    planSnapshot ||
     (subscription.plan?.discountPercent != null
       ? subscription.plan
       : await SubscriptionPlan.findById(subscription.plan).lean());
@@ -59,81 +112,96 @@ async function buildDeliverySnapshot({
     throw new AppError('El plan de la suscripción no existe.', 404, 'SUBSCRIPTION_PLAN_NOT_FOUND');
   }
 
-  const productIds = [
-    ...new Set(subscription.items.map((item) => String(item.product || '')).filter(Boolean)),
-  ];
-  const products = await Product.find({ _id: { $in: productIds } }).lean();
-  const productsById = new Map(products.map((product) => [product._id.toString(), product]));
+  let builtItems = [];
+  let variant = null;
+  let extrasSubtotal = 0;
 
-  const builtItems = subscription.items.map((item) => {
-    const product = productsById.get(String(item.product));
-    if (!product) {
-      throw new AppError(
-        'Uno de los productos de la suscripción ya no existe.',
-        409,
-        'SUBSCRIPTION_PRODUCT_NOT_FOUND',
-        { productId: String(item.product) }
-      );
-    }
-
-    return buildSubscriptionItem(
-      product,
-      {
-        modality: item.modality,
-        quantity: item.quantity,
-        amount: item.amount,
-        variant: item.variant,
-      },
-      { now, bulkConfig: siteSettings?.bulk || {}, validateStock: false }
-    );
-  });
-
-  const subtotal = roundMoney(builtItems.reduce((sum, item) => sum + item.subtotal, 0));
-  const fixedPrice = Math.max(Number(resolvedPlan.price) || 0, 0);
-  const pricingSubtotal = fixedPrice > 0 ? roundMoney(fixedPrice) : subtotal;
-  const weightKg = builtItems.reduce((sum, item) => sum + (item.weightKg || 0), 0);
-  let shippingCost = 0;
-  let shippingQuote = subscription.shippingQuote || null;
-
-  if (subscription.address?.street || subscription.address?.city) {
-    try {
-      const quote = await quoteShipping({
-        deliveryMethod: 'delivery',
-        ...subscription.address,
-        subtotal: pricingSubtotal,
-        weightKg,
-      });
-      shippingQuote = quote;
-      shippingCost =
-        quote.distanceKm != null &&
-        quote.distanceKm <= (Number(settings.freeShippingRadiusKm) || 0)
-          ? 0
-          : quote.cost;
-    } catch (error) {
-      shippingCost = Number(subscription.shippingQuote?.cost) || 0;
-    }
+  if (planSnapshot) {
+    const built = await buildPlanItems({
+      plan: planSnapshot,
+      variantKey: subscription.priceVariantKey || '',
+      extras: planSnapshot.extras || [],
+      selectedChoices: planSnapshot.selectedChoices || {},
+      cycleIndex: Number(subscription.deliveriesCount) || 0,
+      now,
+      bulkConfig: siteSettings?.bulk || {},
+      validateStock: false,
+    });
+    builtItems = built.items;
+    variant = built.variant;
+    extrasSubtotal = Number(built.extrasSubtotal) || 0;
   } else {
-    shippingCost = Number(subscription.shippingQuote?.cost) || 0;
+    const productIds = [
+      ...new Set(subscription.items.map((item) => String(item.product || '')).filter(Boolean)),
+    ];
+    const products = await Product.find({ _id: { $in: productIds } }).lean();
+    const productsById = new Map(products.map((product) => [product._id.toString(), product]));
+
+    builtItems = subscription.items.map((item) => {
+      const product = productsById.get(String(item.product));
+      if (!product) {
+        throw new AppError(
+          'Uno de los productos de la suscripción ya no existe.',
+          409,
+          'SUBSCRIPTION_PRODUCT_NOT_FOUND',
+          { productId: String(item.product) }
+        );
+      }
+
+      return buildSubscriptionItem(
+        product,
+        {
+          modality: item.modality,
+          quantity: item.quantity,
+          amount: item.amount,
+          variant: item.variant,
+        },
+        { now, bulkConfig: siteSettings?.bulk || {}, validateStock: false }
+      );
+    });
   }
 
-  const totals =
-    fixedPrice > 0
-      ? {
-          subtotal: pricingSubtotal,
-          discount: 0,
-          discountPercent: 0,
-          shipping: roundMoney(shippingCost),
-          total: roundMoney(pricingSubtotal + shippingCost),
-          calculatedAt: now,
-        }
-      : calculateSubscriptionTotals({
-          items: builtItems,
-          shippingCost,
+  const subtotal = roundMoney(builtItems.reduce((sum, item) => sum + item.subtotal, 0));
+  const planPrice = Number(resolvedPlan.price) || 0;
+  const variantPrice = variant ? Number(variant.price) || 0 : 0;
+  const fixedPrice = variantPrice > 0 ? variantPrice : planPrice;
+  const pricingSubtotal =
+    resolvedPlan.priceMode === 'catalog' || fixedPrice <= 0
+      ? subtotal
+      : roundMoney(fixedPrice + extrasSubtotal);
+  const discountPercent =
+    planSnapshot
+      ? effectiveDiscountPercent({
+          plan: resolvedPlan,
+          settings,
+          siteSettings,
+          paymentMethod: subscription.paymentMethod,
+        })
+      : Number(subscription.discountApplied) ||
+        effectiveDiscountPercent({
           plan: resolvedPlan,
           settings,
           siteSettings,
           paymentMethod: subscription.paymentMethod,
         });
+  const discount = roundMoney((pricingSubtotal * discountPercent) / 100);
+  const shipping = quoteSubscriptionShipping({
+    plan: resolvedPlan,
+    discountedSubtotal: Math.max(pricingSubtotal - discount, 0),
+    settings,
+  });
+  const totals = calculateSubscriptionTotals({
+    items: builtItems,
+    subtotal: pricingSubtotal,
+    shippingCost: shipping.cost,
+    shippingActualCost: shipping.actualCost,
+    costEstimate: resolvedPlan.costEstimate,
+    plan: resolvedPlan,
+    settings,
+    siteSettings,
+    paymentMethod: subscription.paymentMethod,
+    discountPercent,
+  });
 
   return {
     items: builtItems.map(deliveryItemPayload),
@@ -141,8 +209,18 @@ async function buildDeliverySnapshot({
     discount: totals.discount,
     shipping: totals.shipping,
     total: totals.total,
+    productCost: totals.productCost,
+    shippingCost: totals.shippingCost,
+    profit: totals.profit,
+    margin: totals.margin,
+    costComplete: totals.costComplete,
+    costSource: totals.costSource,
     discountPercent: totals.discountPercent,
-    shippingQuote,
+    shippingQuote: {
+      ...shipping,
+      address: subscription.address,
+      actualCost: undefined,
+    },
     address: subscription.address,
     zone: subscription.zone || subscription.address?.city || '',
     deliveryWindow:
@@ -339,7 +417,7 @@ async function releaseDeliveryStock(delivery) {
   return true;
 }
 
-async function advanceSubscriptionCycle(subscription, delivery, { now = new Date() } = {}) {
+async function advanceSubscriptionCycle(subscription, delivery, { now = new Date(), settings = {} } = {}) {
   const frequency = Math.max(Number(subscription.frequencyWeeks) || 4, 1);
   const previousBilling = subscription.nextBillingDate || delivery.scheduledDate || now;
   const previousDelivery = subscription.nextDeliveryDate || delivery.scheduledDate || previousBilling;
@@ -352,10 +430,23 @@ async function advanceSubscriptionCycle(subscription, delivery, { now = new Date
   while (nextBillingDate <= now) {
     nextBillingDate = addWeeks(nextBillingDate, frequency);
   }
-  const nextDeliveryDate = new Date(nextBillingDate.getTime() + offsetMs);
+
+  let nextDeliveryDate;
+  if (subscription.preferredDeliveryDay) {
+    nextDeliveryDate =
+      nextPreferredDeliveryDate({
+        from: nextBillingDate,
+        preferredDay: subscription.preferredDeliveryDay,
+        allowedDays: settings.deliveryDays || [],
+        minimumDaysAhead: 0,
+      }) || new Date(nextBillingDate.getTime() + offsetMs);
+  } else {
+    nextDeliveryDate = new Date(nextBillingDate.getTime() + offsetMs);
+  }
 
   subscription.nextBillingDate = nextBillingDate;
   subscription.nextDeliveryDate = nextDeliveryDate;
+  subscription.deliveriesCount = (Number(subscription.deliveriesCount) || 0) + 1;
   subscription.lastBillingAt = now;
   subscription.skipNext = false;
   subscription.billingFailureCount = 0;
@@ -378,6 +469,9 @@ function markSubscriptionPastDue(subscription, reason = '') {
 module.exports = {
   addDays,
   formatCycleLabel,
+  normalizeDayName,
+  nextWeekdayDate,
+  nextPreferredDeliveryDate,
   buildDeliverySnapshot,
   ensureDeliveryForSubscription,
   createSkippedDelivery,

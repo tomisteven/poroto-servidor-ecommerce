@@ -12,7 +12,7 @@ const {
   contactSchema,
   newsletterSchema,
 } = require('../validators/order.validator');
-const { customSubscriptionSchema } = require('../validators/subscription.validator');
+const { customSubscriptionSchema, planSubscriptionQuoteSchema, planSubscriptionSchema } = require('../validators/subscription.validator');
 
 const router = express.Router();
 
@@ -35,6 +35,21 @@ router.get('/settings', storefrontController.settings);
 router.get('/subscriptions', storefrontController.subscriptions);
 router.get('/subscriptions/custom', storefrontController.customSubscriptionPlan);
 router.get('/subscriptions/catalog', storefrontController.subscriptionCatalog);
+router.get('/subscriptions/plans/:slug', storefrontController.subscriptionPlan);
+router.post(
+  '/subscriptions/plans/:slug/quote',
+  checkoutLimiter,
+  optionalAuth,
+  validate(planSubscriptionQuoteSchema),
+  storefrontController.quoteSubscriptionPlan
+);
+router.post(
+  '/subscriptions/plans/:slug',
+  checkoutLimiter,
+  optionalAuth,
+  validate(planSubscriptionSchema),
+  storefrontController.createSubscriptionPlan
+);
 router.post(
   '/subscriptions/custom',
   checkoutLimiter,

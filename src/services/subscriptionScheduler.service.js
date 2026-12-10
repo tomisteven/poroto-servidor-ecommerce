@@ -410,7 +410,7 @@ async function createUpcomingDeliveries(now, settings, siteSettings) {
             data: { cycleLabel: result.delivery.cycleLabel },
           });
         }
-        await advanceSubscriptionCycle(subscription, result.delivery, { now });
+        await advanceSubscriptionCycle(subscription, result.delivery, { now, settings });
         continue;
       }
 

@@ -6,6 +6,7 @@ const emailService = require('../services/email.service');
 const planService = require('../services/subscriptionPlan.service');
 const subscriptionSettingsService = require('../services/subscriptionSettings.service');
 const customSubscriptionService = require('../services/customSubscription.service');
+const planSubscriptionService = require('../services/planSubscription.service');
 const { getPublicSettings } = require('../services/settings.service');
 
 const home = asyncHandler(async (req, res) => {
@@ -116,7 +117,10 @@ const subscriptions = asyncHandler(async (req, res) => {
     subscriptionSettingsService.getPublicSubscriptionSettings(),
   ]);
 
-  res.json({ success: true, data: { plans, settings: settingsData } });
+  res.json({
+    success: true,
+    data: { plans: plans.map(planService.publicPlan), settings: settingsData },
+  });
 });
 
 const subscriptionCatalog = asyncHandler(async (req, res) => {
@@ -130,6 +134,28 @@ const customSubscriptionPlan = asyncHandler(async (req, res) => {
 
 const createCustomSubscription = asyncHandler(async (req, res) => {
   const data = await customSubscriptionService.createCustomSubscription({
+    ...req.body,
+    user: req.user || null,
+  });
+  res.status(201).json({ success: true, data });
+});
+
+const subscriptionPlan = asyncHandler(async (req, res) => {
+  const plan = await planSubscriptionService.getPlanBySlug(req.params.slug);
+  res.json({ success: true, data: { plan: planService.publicPlan(plan) } });
+});
+
+const quoteSubscriptionPlan = asyncHandler(async (req, res) => {
+  const data = await planSubscriptionService.quotePlan({
+    slug: req.params.slug,
+    ...req.body,
+  });
+  res.json({ success: true, data });
+});
+
+const createSubscriptionPlan = asyncHandler(async (req, res) => {
+  const data = await planSubscriptionService.createPlanSubscription({
+    slug: req.params.slug,
     ...req.body,
     user: req.user || null,
   });
@@ -162,4 +188,7 @@ module.exports = {
   subscriptionCatalog,
   customSubscriptionPlan,
   createCustomSubscription,
+  subscriptionPlan,
+  quoteSubscriptionPlan,
+  createSubscriptionPlan,
 };

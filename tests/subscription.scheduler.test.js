@@ -113,6 +113,9 @@ describe('scheduler y cobros de suscripciones', () => {
       priceChangeThresholdPercent: 5,
       dunningRetryCount: 3,
       dunningIntervalsDays: [5, 6, 7],
+      shippingFee: 0,
+      shippingCost: 0,
+      freeShippingMin: 0,
     });
 
     const { product, subscription, now } = await createFixture({ suffix: 'scheduler' });

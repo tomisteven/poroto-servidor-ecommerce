@@ -3,6 +3,7 @@ const {
   calculateSubscriptionTotals,
   calculatePriceChange,
   assertSubscriptionChangeAllowed,
+  quoteSubscriptionShipping,
 } = require('../src/services/subscriptionPricing.service');
 
 function unitProduct(overrides = {}) {
@@ -79,7 +80,7 @@ describe('cálculo de suscripciones', () => {
     ).toThrow('monto mínimo');
   });
 
-  test('aplica el mayor entre descuento suscriptor y transferencia', () => {
+  test('no aplica el descuento de transferencia en suscripciones', () => {
     const items = [{ subtotal: 10000 }];
     const totals = calculateSubscriptionTotals({
       items,
@@ -89,9 +90,9 @@ describe('cálculo de suscripciones', () => {
       paymentMethod: 'transferencia',
       shippingCost: 1000,
     });
-    expect(totals.discountPercent).toBe(10);
-    expect(totals.discount).toBe(1000);
-    expect(totals.total).toBe(10000);
+    expect(totals.discountPercent).toBe(5);
+    expect(totals.discount).toBe(500);
+    expect(totals.total).toBe(10500);
   });
 
   test('no aplica el descuento de transferencia con pago automático', () => {
@@ -106,6 +107,66 @@ describe('cálculo de suscripciones', () => {
     expect(totals.discount).toBe(500);
   });
 
+  test('calcula costo y ganancia cuando el producto tiene costo', () => {
+    const item = buildSubscriptionItem(
+      unitProduct({ price: 10000, cost: 6000 }),
+      { quantity: 2 }
+    );
+    const totals = calculateSubscriptionTotals({
+      items: [item],
+      shippingCost: 1500,
+      shippingActualCost: 1500,
+      plan: { applySubscriberDiscount: false },
+      settings: { subscriberDiscountPercent: 0 },
+    });
+    expect(item.costSubtotal).toBe(12000);
+    expect(totals.productCost).toBe(12000);
+    expect(totals.total).toBe(21500);
+    expect(totals.profit).toBe(8000);
+    expect(totals.margin).toBeCloseTo(37.2, 1);
+    expect(totals.costComplete).toBe(true);
+  });
+
+  test('usa costo estimado si faltan costos de productos', () => {
+    const totals = calculateSubscriptionTotals({
+      items: [{ subtotal: 20000 }],
+      subtotal: 20000,
+      shippingCost: 0,
+      shippingActualCost: 1500,
+      costEstimate: 11000,
+      plan: { applySubscriberDiscount: false },
+      settings: { subscriberDiscountPercent: 0 },
+    });
+    expect(totals.productCost).toBe(11000);
+    expect(totals.profit).toBe(7500);
+    expect(totals.costSource).toBe('estimate');
+  });
+
+  test('cobra envío fijo y libera desde el umbral o por plan', () => {
+    const base = quoteSubscriptionShipping({
+      plan: {},
+      discountedSubtotal: 20000,
+      settings: { shippingFee: 1500, shippingCost: 1200, freeShippingMin: 30000 },
+    });
+    expect(base.cost).toBe(1500);
+    expect(base.actualCost).toBe(1200);
+
+    const freeByThreshold = quoteSubscriptionShipping({
+      plan: {},
+      discountedSubtotal: 30000,
+      settings: { shippingFee: 1500, shippingCost: 1200, freeShippingMin: 30000 },
+    });
+    expect(freeByThreshold.cost).toBe(0);
+    expect(freeByThreshold.freeByThreshold).toBe(true);
+
+    const freeByPlan = quoteSubscriptionShipping({
+      plan: { freeShipping: true },
+      discountedSubtotal: 10000,
+      settings: { shippingFee: 1500, shippingCost: 1200, freeShippingMin: 30000 },
+    });
+    expect(freeByPlan.cost).toBe(0);
+    expect(freeByPlan.freeByPlan).toBe(true);
+  });
   test('detecta cambios de precio sobre el umbral', () => {
     expect(calculatePriceChange(10000, 10400, 5).changed).toBe(false);
     expect(calculatePriceChange(10000, 10600, 5).changed).toBe(true);

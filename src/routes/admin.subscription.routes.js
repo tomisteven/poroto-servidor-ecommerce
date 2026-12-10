@@ -5,6 +5,7 @@ const authorize = require('../middlewares/authorize');
 const { ROLES } = require('../config/constants');
 const {
   subscriptionPlanSchema,
+  subscriptionCategorySchema,
   subscriptionSettingsSchema,
   subscriptionActionSchema,
   subscriptionPaymentMarkSchema,
@@ -23,6 +24,20 @@ router.patch(
 );
 
 router.get('/subscriptions/plans', controller.listPlans);
+router.get('/subscriptions/categories', controller.listCategories);
+router.post(
+  '/subscriptions/categories',
+  editorOnly,
+  validate(subscriptionCategorySchema),
+  controller.createCategory
+);
+router.patch(
+  '/subscriptions/categories/:id',
+  editorOnly,
+  validate(subscriptionCategorySchema),
+  controller.updateCategory
+);
+router.delete('/subscriptions/categories/:id', editorOnly, controller.deleteCategory);
 router.post(
   '/subscriptions/plans',
   editorOnly,

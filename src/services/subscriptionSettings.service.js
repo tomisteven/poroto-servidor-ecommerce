@@ -90,8 +90,13 @@ function publicSubscriptionSettings(settings = {}) {
 
   return {
     subscriberDiscountPercent: Number(settings.subscriberDiscountPercent) || 0,
+    customDiscountPercent: Number(settings.customDiscountPercent) || 0,
     frequencies: allowedFrequencies(settings),
     freeShippingRadiusKm: Number(settings.freeShippingRadiusKm) || 0,
+    shippingFee: Number(settings.shippingFee) || 0,
+    shippingCost: Number(settings.shippingCost) || 0,
+    freeShippingMin: Number(settings.freeShippingMin) || 0,
+    allowGuestSubscriptions: settings.allowGuestSubscriptions !== false,
     billingLeadDays: Number(settings.billingLeadDays) || 0,
     priceChangeThresholdPercent: Number(settings.priceChangeThresholdPercent) || 0,
     priceChangeNoticeDays: Number(settings.priceChangeNoticeDays) || 0,

@@ -22,6 +22,8 @@ const productOptionSchema = new mongoose.Schema(
   {
     label: { type: String, required: true, trim: true, maxlength: 60 },
     price: { type: Number, min: 0, required: true },
+    // Costo interno de la presentación. null = costo pendiente de carga.
+    cost: { type: Number, min: 0, default: null },
     // null = usa el stock general del producto
     stock: { type: Number, min: 0, default: null },
     sku: { type: String, trim: true, default: '' },
@@ -66,6 +68,10 @@ const productSchema = new mongoose.Schema(
         return this.type === PRODUCT_TYPES.BULK;
       },
     },
+    // Costos internos para calcular ganancia y margen. null = pendiente.
+    cost: { type: Number, min: 0, default: null },
+    costPerKg: { type: Number, min: 0, default: null },
+    costUpdatedAt: { type: Date, default: null },
     saleByKg: { type: Boolean, default: false, index: true },
 
     stock: { type: Number, min: 0, default: 0 },

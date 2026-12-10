@@ -291,6 +291,7 @@ async function markDeliveryPaid(deliveryOrId, paymentData = {}, { req, source = 
   const previousSubscription = await Subscription.findById(current.subscription);
   const wasPastDue = previousSubscription?.status === 'past_due';
   const paidAt = paymentData.paidAt ? new Date(paymentData.paidAt) : new Date();
+  const settings = await getSubscriptionSettings();
 
   const delivery = await SubscriptionDelivery.findOneAndUpdate(
     { _id: current._id, paymentStatus: { $ne: 'paid' } },
@@ -311,7 +312,10 @@ async function markDeliveryPaid(deliveryOrId, paymentData = {}, { req, source = 
     if (already && !already.cycleAdvanced) {
       const subscription = await Subscription.findById(already.subscription);
       if (subscription) {
-        await deliveryService.advanceSubscriptionCycle(subscription, already, { now: paidAt });
+        await deliveryService.advanceSubscriptionCycle(subscription, already, {
+          now: paidAt,
+          settings,
+        });
         already.cycleAdvanced = true;
         await already.save();
       }
@@ -384,6 +388,7 @@ async function markDeliveryPaid(deliveryOrId, paymentData = {}, { req, source = 
   if (subscription) {
     const advanced = await deliveryService.advanceSubscriptionCycle(subscription, delivery, {
       now: paidAt,
+      settings,
     });
     delivery.cycleAdvanced = true;
     await delivery.save();

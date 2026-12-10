@@ -76,6 +76,12 @@ function serializeSubscription(subscription) {
       discount: Number(totals.discount) || 0,
       shipping: Number(totals.shipping) || 0,
       total: Number(totals.total) || 0,
+      productCost: totals.productCost ?? null,
+      shippingCost: totals.shippingCost ?? null,
+      profit: totals.profit ?? null,
+      margin: totals.margin ?? null,
+      costComplete: Boolean(totals.costComplete),
+      costSource: totals.costSource || '',
       calculatedAt: totals.calculatedAt || null,
     },
   };
