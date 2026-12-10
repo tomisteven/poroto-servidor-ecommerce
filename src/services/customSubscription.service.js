@@ -7,6 +7,7 @@ const { quoteSubscription, currentUnitPrice, activeOffer } = require('./subscrip
 const { getSubscriptionSettings, assertFrequencyAllowed } = require('./subscriptionSettings.service');
 const { notifySubscriptionEvent } = require('./subscriptionNotification.service');
 const { nextPreferredDeliveryDate } = require('./subscriptionDelivery.service');
+const { buildSubscriptionWhatsApp } = require('./subscriptionWhatsApp.service');
 const { revalidate } = require('./revalidate.service');
 
 const CATALOG_CATEGORY_PRIORITY = {
@@ -265,6 +266,8 @@ async function createCustomSubscription({
 
   revalidate(['subscriptions'], ['/suscripcion', '/productos']).catch(() => {});
 
+  const whatsapp = await buildSubscriptionWhatsApp(subscription.toObject(), quote.items);
+
   return {
     subscription: {
       id: subscription._id.toString(),
@@ -284,6 +287,7 @@ async function createCustomSubscription({
       totals: quote.totals,
       shippingQuote: quote.shippingQuote,
     },
+    whatsapp,
   };
 }
 

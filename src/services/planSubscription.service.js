@@ -7,6 +7,7 @@ const { getSubscriptionSettings, assertFrequencyAllowed } = require('./subscript
 const { nextPreferredDeliveryDate } = require('./subscriptionDelivery.service');
 const { notifySubscriptionEvent } = require('./subscriptionNotification.service');
 const { revalidate } = require('./revalidate.service');
+const { buildSubscriptionWhatsApp } = require('./subscriptionWhatsApp.service');
 
 function weeksInCurrentMonth(now = new Date()) {
   const year = now.getFullYear();
@@ -291,6 +292,8 @@ async function createPlanSubscription({
     () => {}
   );
 
+  const whatsapp = await buildSubscriptionWhatsApp(subscription.toObject(), quote.items);
+
   return {
     subscription: {
       id: subscription._id.toString(),
@@ -311,6 +314,7 @@ async function createPlanSubscription({
       address: subscription.address,
     },
     quote: publicQuote(quote),
+    whatsapp,
   };
 }
 
