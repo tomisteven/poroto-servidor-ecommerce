@@ -91,6 +91,8 @@ const productSchema = new mongoose.Schema(
 
     status: { type: String, enum: PRODUCT_STATUS, default: 'borrador', index: true },
     isFeatured: { type: Boolean, default: false, index: true },
+    // Producto creado para el club de suscripciones: no se vende suelto.
+    subscriptionOnly: { type: Boolean, default: false, index: true },
     order: { type: Number, default: 0, min: 0 },
     salesCount: { type: Number, default: 0, min: 0 },
 

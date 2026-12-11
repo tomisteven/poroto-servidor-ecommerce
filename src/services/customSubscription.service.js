@@ -64,6 +64,7 @@ function publicProduct(product) {
     pricePerKg: saleByKg ? derivedPricePerKg : 0,
     saleByKg,
     onOffer,
+    subscriptionOnly: Boolean(product.subscriptionOnly),
     stock,
     stockKg,
     inStock: stock > 0 || (saleByKg && stockKg > 0),
@@ -77,10 +78,10 @@ function publicProduct(product) {
 async function getCustomCatalog() {
   const products = await Product.find({ status: 'activo' })
     .select(
-      'name slug shortDescription type species category images price offerPrice offerStartsAt offerEndsAt pricePerKg saleByKg stock stockKg bulkMinKg bulkStepKg weightKg'
+      'name slug shortDescription type species category images price offerPrice offerStartsAt offerEndsAt pricePerKg saleByKg stock stockKg bulkMinKg bulkStepKg weightKg subscriptionOnly'
     )
     .populate('category', 'name slug')
-    .sort('name')
+    .sort({ subscriptionOnly: -1, name: 1 })
     .limit(500)
     .lean();
 
@@ -89,6 +90,7 @@ async function getCustomCatalog() {
     .filter((product) => product.price > 0)
     .sort(
       (a, b) =>
+        Number(b.subscriptionOnly) - Number(a.subscriptionOnly) ||
         catalogCategoryPriority(a) - catalogCategoryPriority(b) ||
         a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
     );

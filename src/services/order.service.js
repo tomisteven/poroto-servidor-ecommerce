@@ -149,7 +149,11 @@ async function resolveItems(rawItems = [], settings) {
     throw new AppError('Hay un producto inválido en el carrito.', 422, 'INVALID_PRODUCT');
   }
 
-  const products = await Product.find({ _id: { $in: ids }, status: 'activo' }).lean();
+  const products = await Product.find({
+    _id: { $in: ids },
+    status: 'activo',
+    subscriptionOnly: { $ne: true },
+  }).lean();
   const byId = new Map(products.map((product) => [product._id.toString(), product]));
   const bulkConfig = settings?.bulk || {};
   const now = new Date();

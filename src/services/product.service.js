@@ -94,6 +94,8 @@ function buildFilter(query = {}) {
   if (query.brand) filter.brand = query.brand;
   if (query.tag) filter.tags = query.tag;
   if (query.featured === 'true') filter.isFeatured = true;
+  if (query.subscriptionOnly === 'true') filter.subscriptionOnly = true;
+  if (query.subscriptionOnly === 'false') filter.subscriptionOnly = { $ne: true };
 
   if (query.lowStock === 'true') {
     filter.status = { $ne: 'archivado' };
@@ -229,7 +231,7 @@ async function prepareProductData(data, existing = null) {
 async function createProduct(data) {
   const prepared = await prepareProductData(data);
   const product = await Product.create(prepared);
-  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
 
   return getProduct(product._id);
 }
@@ -241,7 +243,7 @@ async function updateProduct(id, data) {
   const prepared = await prepareProductData(data, product);
   product.set(prepared);
   await product.save();
-  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
 
   return getProduct(product._id);
 }
@@ -253,7 +255,7 @@ async function updateStock(id, data) {
   if (data.stock !== undefined) product.stock = data.stock;
   if (data.stockKg !== undefined) product.stockKg = data.stockKg;
   await product.save();
-  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
 
   return getProduct(product._id);
 }
@@ -264,7 +266,7 @@ async function archiveProduct(id) {
 
   product.status = 'archivado';
   await product.save();
-  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
 
   return getProduct(product._id);
 }
@@ -310,6 +312,7 @@ async function duplicateProduct(id) {
     weightKg: source.weightKg,
     status: 'borrador',
     isFeatured: false,
+    subscriptionOnly: Boolean(source.subscriptionOnly),
     order: source.order,
     salesCount: 0,
     variantGroup: source.variantGroup,
@@ -318,7 +321,7 @@ async function duplicateProduct(id) {
     seo: { ...(source.seo || {}), canonical: '' },
   });
 
-  revalidate(['products', 'home'], ['/', '/productos']).catch(() => {});
+  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos']).catch(() => {});
   return getProduct(copy._id);
 }
 
@@ -332,7 +335,7 @@ async function deleteProduct(id) {
   );
   await Product.deleteOne({ _id: product._id });
 
-  revalidate(['products', 'home'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
 
   return { id: product._id.toString(), name: product.name, slug: product.slug };
 }
@@ -419,7 +422,7 @@ async function bulkUpdateProducts({ ids, action, categoryId, brandId, tagId, per
     throw new AppError('La acción masiva no es válida.', 422, 'INVALID_BULK_ACTION');
   }
 
-  const tagsToRevalidate = ['products', 'home'];
+  const tagsToRevalidate = ['products', 'home', 'subscriptions'];
   if (action === 'setCategory') tagsToRevalidate.push('categories', 'navigation');
   if (action === 'setBrand') tagsToRevalidate.push('brands');
   if (action === 'tagAdd' || action === 'tagRemove') tagsToRevalidate.push('tags');

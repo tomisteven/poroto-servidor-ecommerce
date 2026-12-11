@@ -120,6 +120,7 @@ const productSchema = z
 
     status: z.enum(PRODUCT_STATUS).default('borrador'),
     isFeatured: z.boolean().optional().default(false),
+    subscriptionOnly: z.boolean().optional().default(false),
     order: z.coerce.number().int().min(0).optional().default(0),
 
     variantGroup: z.string().trim().max(80).optional().default(''),

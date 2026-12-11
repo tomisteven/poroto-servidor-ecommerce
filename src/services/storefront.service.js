@@ -219,7 +219,7 @@ async function resolveReference(Model, slug, code) {
 }
 
 function buildProductMatch(query, categoryIds, brandId, tagId) {
-  const match = { status: 'activo' };
+  const match = { status: 'activo', subscriptionOnly: { $ne: true } };
   const conditions = [];
   const search = String(query.search || '').trim();
 
@@ -386,11 +386,18 @@ async function findFallbackRelatedProducts(product, limit = 4) {
 }
 
 async function getProductBySlug(slug) {
-  const product = await Product.findOne({ slug, status: 'activo' })
+  const product = await Product.findOne({
+    slug,
+    status: 'activo',
+    subscriptionOnly: { $ne: true },
+  })
     .populate('category', 'name slug parent')
     .populate('brand', 'name slug logo')
     .populate('tags', 'name slug color')
-    .populate({ path: 'relatedProducts', match: { status: 'activo' } })
+    .populate({
+      path: 'relatedProducts',
+      match: { status: 'activo', subscriptionOnly: { $ne: true } },
+    })
     .lean();
 
   if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
@@ -406,6 +413,7 @@ async function getProductBySlug(slug) {
       await Product.find({
         variantGroup: product.variantGroup,
         status: 'activo',
+        subscriptionOnly: { $ne: true },
         _id: { $ne: product._id },
       })
         .populate('category', 'name slug')
@@ -441,7 +449,7 @@ async function getCategoryTree() {
   const [categories, counts] = await Promise.all([
     Category.find({ isActive: true }).sort('order name').lean(),
     Product.aggregate([
-      { $match: { status: 'activo' } },
+      { $match: { status: 'activo', subscriptionOnly: { $ne: true } } },
       { $group: { _id: '$category', count: { $sum: 1 } } },
     ]),
   ]);
@@ -486,6 +494,7 @@ async function getCategoryBySlug(slug) {
   const productCount = await Product.countDocuments({
     category: { $in: descendantIds },
     status: 'activo',
+    subscriptionOnly: { $ne: true },
   });
 
   let breadcrumbs = [];
@@ -586,6 +595,7 @@ async function listBanners(position) {
 function availableProductsFilter(extra = {}) {
   return {
     status: 'activo',
+    subscriptionOnly: { $ne: true },
     $and: [
       {
         $or: [
@@ -599,7 +609,7 @@ function availableProductsFilter(extra = {}) {
 }
 
 async function findHomeProducts(filter, { limit = 8, sort = 'order name', now = new Date() } = {}) {
-  const products = await Product.find(filter)
+  const products = await Product.find({ ...filter, subscriptionOnly: { $ne: true } })
     .populate('category', 'name slug')
     .populate('brand', 'name slug logo')
     .populate('tags', 'name slug color')
@@ -627,7 +637,14 @@ async function getCategoryPreviewImages(categories) {
   if (!ids.length) return new Map();
 
   const rows = await Product.aggregate([
-    { $match: { status: 'activo', category: { $in: ids }, 'images.0': { $exists: true } } },
+    {
+      $match: {
+        status: 'activo',
+        subscriptionOnly: { $ne: true },
+        category: { $in: ids },
+        'images.0': { $exists: true },
+      },
+    },
     { $sort: { isFeatured: -1, stock: -1, createdAt: -1 } },
     { $project: { category: 1, images: 1 } },
     { $group: { _id: '$category', images: { $first: '$images' } } },
@@ -946,6 +963,7 @@ async function search(query) {
   const [products, posts, pages] = await Promise.all([
     Product.find({
       status: 'activo',
+      subscriptionOnly: { $ne: true },
       $or: [
         { name: { $regex: escapeRegex(term), $options: 'i' } },
         { shortDescription: { $regex: escapeRegex(term), $options: 'i' } },
@@ -998,7 +1016,9 @@ async function listRedirects() {
 
 async function getSitemapData() {
   const [products, categories, pages, posts] = await Promise.all([
-    Product.find({ status: 'activo' }).select('slug updatedAt').lean(),
+    Product.find({ status: 'activo', subscriptionOnly: { $ne: true } })
+      .select('slug updatedAt')
+      .lean(),
     Category.find({ isActive: true }).select('slug updatedAt').lean(),
     Page.find({ status: 'publicado', 'seo.noindex': { $ne: true } }).select('slug updatedAt').lean(),
     Post.find({ status: 'publicado', 'seo.noindex': { $ne: true } })
