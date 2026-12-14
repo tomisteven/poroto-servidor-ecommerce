@@ -589,8 +589,8 @@ async function seed() {
       type: 'subscriptionPlans',
       order: 9,
       content: {
-        title: 'Club de reposición',
-        text: 'Recibí alimento, piedras sanitarias y snacks cada 1, 2, 4, 6 u 8 semanas.',
+        title: 'Programa de suscripciones',
+        text: 'Piedritas y comida para tu gato, todos los meses en tu puerta.',
         limit: 4,
       },
     },
