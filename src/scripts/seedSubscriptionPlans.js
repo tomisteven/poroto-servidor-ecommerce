@@ -142,7 +142,7 @@ async function main() {
         '1 snack o accesorio',
         'Envío $1.500 por zona',
       ],
-      benefits: ['Reposición mensual', 'Sin permanencia', 'Pausá o cancelá cuando quieras'],
+      benefits: ['Reposición mensual', 'Cancela la suscripción cuando quieras sin costo adicional', 'Pausá o cancelá cuando quieras'],
       templateItems: [
         component({ slot: 'piedras', label: 'Piedras sanitarias', product: p.piedras, quantity: 2 }),
         component({ slot: 'maderitas', label: 'Maderitas sanitarias', product: p.maderitas, quantity: 1 }),
@@ -165,7 +165,7 @@ async function main() {
         '1 juguete',
         'Envío $1.500 por zona',
       ],
-      benefits: ['Mejor precio por kilo', 'Más piedritas por mes', 'Sin permanencia'],
+      benefits: ['Mejor precio por kilo', 'Más piedritas por mes', 'Cancela la suscripción cuando quieras sin costo adicional'],
       templateItems: [
         component({ slot: 'piedras', label: 'Piedras sanitarias', product: p.piedras, quantity: 3 }),
         component({ slot: 'maderitas', label: 'Maderitas sanitarias', product: p.maderitas, quantity: 1 }),
@@ -189,7 +189,7 @@ async function main() {
         '1 litera cada 2 meses',
         'Envío gratis',
       ],
-      benefits: ['Máxima reposición', 'Accesorio y litera', 'Sin permanencia'],
+      benefits: ['Máxima reposición', 'Accesorio y litera', 'Cancela la suscripción cuando quieras sin costo adicional'],
       templateItems: [
         component({ slot: 'piedras', label: 'Piedras sanitarias', product: p.piedras, quantity: 4 }),
         component({ slot: 'maderitas', label: 'Maderitas sanitarias', product: p.maderitas, quantity: 2 }),
@@ -220,7 +220,7 @@ async function main() {
         '1 accesorio o juguete',
         'Envío gratis',
       ],
-      benefits: ['Elegís el alimento', 'Reposición mensual', 'Sin permanencia'],
+      benefits: ['Elegís el alimento', 'Reposición mensual', 'Cancela la suscripción cuando quieras sin costo adicional'],
       templateItems: [
         component({ slot: 'piedras', label: 'Piedras sanitarias', product: p.piedras, quantity: 2 }),
         component({ slot: 'maderitas', label: 'Maderitas sanitarias', product: p.maderitas, quantity: 1 }),
@@ -244,7 +244,7 @@ async function main() {
         '1 accesorio o juguete',
         'Envío gratis',
       ],
-      benefits: ['Elegís el alimento', 'Más comida y piedras', 'Sin permanencia'],
+      benefits: ['Elegís el alimento', 'Más comida y piedras', 'Cancela la suscripción cuando quieras sin costo adicional'],
       templateItems: [
         component({ slot: 'piedras', label: 'Piedras sanitarias', product: p.piedras, quantity: 3 }),
         component({ slot: 'maderitas', label: 'Maderitas sanitarias', product: p.maderitas, quantity: 1 }),
