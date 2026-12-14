@@ -21,12 +21,12 @@
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.8.1",
+    "mongoose": "^9.13.5",
     "morgan": "^1.10.0",
     "multer": "^2.0.2",
     "node-cron": "^4.6.0",
     "nodemailer": "^10.3.1",
-    "sanitize-html": "2.17.0",
+    "sanitize-html": "^2.18.2",
     "slugify": "^1.6.6",
     "zod": "^4.6.7"
   },
@@ -37,6 +37,6 @@
     "supertest": "^7.0.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   }
 }

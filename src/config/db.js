@@ -1,3 +1,4 @@
+const os = require('os');
 const mongoose = require('mongoose');
 const env = require('./env');
 
@@ -47,6 +48,7 @@ async function connectDB(uri = env.MONGODB_URI) {
   connectionPromise = mongoose
     .connect(uri, {
       serverSelectionTimeoutMS: 10000,
+      runtimeAdapters: { os },
     })
     .then(() => mongoose.connection)
     .catch((error) => {

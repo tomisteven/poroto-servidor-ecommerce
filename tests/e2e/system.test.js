@@ -83,7 +83,7 @@ beforeAll(async () => {
   process.env.MONGODB_URI = uri;
 
   await runSeed(uri);
-  await mongoose.connect(uri);
+  await mongoose.connect(uri, { runtimeAdapters: { os: require('os') } });
   app = require('../../src/app');
 
   const response = await request(app).get('/api/storefront/products?limit=50');

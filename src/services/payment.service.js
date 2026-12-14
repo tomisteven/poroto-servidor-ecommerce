@@ -319,7 +319,7 @@ function verifyWebhookSignature({
   now = new Date(),
 }) {
   const webhookSecret = secret == null ? env.MP_WEBHOOK_SECRET : secret;
-  if (!webhookSecret) return true;
+  if (!webhookSecret) return env.NODE_ENV !== 'production';
   if (!signature || dataId == null || dataId === '') return false;
 
   const crypto = require('crypto');

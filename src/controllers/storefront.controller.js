@@ -1,4 +1,5 @@
 const asyncHandler = require('../utils/asyncHandler');
+const AppError = require('../utils/AppError');
 const storefrontService = require('../services/storefront.service');
 const shippingService = require('../services/shipping.service');
 const couponService = require('../services/coupon.service');
@@ -90,17 +91,31 @@ const validateCoupon = asyncHandler(async (req, res) => {
 
 const contact = asyncHandler(async (req, res) => {
   const result = await emailService.sendContactMessage(req.body);
+  if (!result?.sent) {
+    throw new AppError(
+      'No pudimos enviar tu consulta en este momento. Escribinos por WhatsApp.',
+      503,
+      'CONTACT_DELIVERY_FAILED'
+    );
+  }
   res.status(201).json({
     success: true,
     data: {
       message: 'Recibimos tu consulta. Te respondemos a la brevedad.',
-      emailSent: result.sent,
+      emailSent: true,
     },
   });
 });
 
 const newsletter = asyncHandler(async (req, res) => {
-  await emailService.sendNewsletterWelcome({ email: req.body.email });
+  const result = await emailService.sendNewsletterWelcome({ email: req.body.email });
+  if (!result?.sent) {
+    throw new AppError(
+      'No pudimos completar tu suscripción en este momento. Intentá más tarde.',
+      503,
+      'NEWSLETTER_DELIVERY_FAILED'
+    );
+  }
   res.status(201).json({
     success: true,
     data: { message: 'Gracias por sumarte. Ya estás en nuestra lista.' },

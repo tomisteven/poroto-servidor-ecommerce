@@ -34,23 +34,17 @@ async function getShippingConfig() {
   return settings?.shipping || {};
 }
 
-async function geocodeAddress(address) {
-  const parts = [address?.street, address?.number, address?.city, address?.province, address?.postalCode]
-    .filter(Boolean)
-    .join(', ');
-
-  if (!parts) return null;
-
+async function searchNominatimQuery(query) {
   const url = new URL('https://nominatim.openstreetmap.org/search');
   url.searchParams.set('format', 'jsonv2');
   url.searchParams.set('limit', '1');
   url.searchParams.set('countrycodes', 'ar');
-  url.searchParams.set('q', parts);
+  url.searchParams.set('q', query);
 
   try {
     const response = await fetch(url, {
       headers: { 'User-Agent': env.NOMINATIM_USER_AGENT, Accept: 'application/json' },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(6000),
     });
 
     if (!response.ok) return null;
@@ -61,6 +55,34 @@ async function geocodeAddress(address) {
   } catch (error) {
     return null;
   }
+}
+
+async function geocodeAddress(address) {
+  const streetLine = [address?.street, address?.number].filter(Boolean).join(' ');
+  const city = address?.city;
+  const province = address?.province;
+  const postalCode = address?.postalCode;
+
+  const queries = [
+    [streetLine, city, province, postalCode],
+    [streetLine, province, postalCode],
+    [streetLine, city, province],
+  ]
+    .map((parts) => parts.filter(Boolean).join(', '))
+    .filter((query, index, list) => query && list.indexOf(query) === index);
+
+  if (!queries.length) return null;
+
+  for (let index = 0; index < queries.length; index += 1) {
+    if (index > 0) {
+      // Nominatim permite como máximo una consulta por segundo.
+      await new Promise((resolve) => setTimeout(resolve, 1050));
+    }
+    const result = await searchNominatimQuery(queries[index]);
+    if (result) return result;
+  }
+
+  return null;
 }
 
 function pickAddressPart(address, keys) {

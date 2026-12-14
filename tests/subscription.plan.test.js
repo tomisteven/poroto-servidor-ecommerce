@@ -21,7 +21,9 @@ let mongod;
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
-  await mongoose.connect(mongod.getUri('poroto-plan-test'));
+  await mongoose.connect(mongod.getUri('poroto-plan-test'), {
+    runtimeAdapters: { os: require('os') },
+  });
   await Promise.all([
     Product.init(),
     Subscription.init(),

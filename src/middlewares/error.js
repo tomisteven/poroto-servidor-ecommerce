@@ -55,7 +55,10 @@ function errorHandler(error, req, res, next) {
 
   const body = {
     success: false,
-    message: statusCode >= 500 ? 'Ocurrió un error inesperado. Intentá nuevamente.' : message,
+    message:
+      statusCode >= 500 && !error.isOperational
+        ? 'Ocurrió un error inesperado. Intentá nuevamente.'
+        : message,
     code,
   };
 

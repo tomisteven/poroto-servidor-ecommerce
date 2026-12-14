@@ -58,8 +58,8 @@ async function seed() {
       key: 'site',
       business: {
         name: 'Poroto Petshop',
-        legalName: 'Poroto Petshop S.R.L.',
-        cuit: '30-12345678-9',
+        legalName: '',
+        cuit: '',
         email: 'hola@porotopetshop.com',
         phone: '+54 11 6258-9131',
         whatsapp: '5491162589131',
@@ -111,11 +111,11 @@ async function seed() {
         cashReservationHours: 24,
         cashOnlyPickup: true,
         bank: {
-          bankName: 'Banco Ejemplo',
-          accountHolder: 'Poroto Petshop S.R.L.',
-          cbu: '0000003100010000000001',
-          alias: 'poroto.petshop',
-          cuit: '30-12345678-9',
+          bankName: '',
+          accountHolder: '',
+          cbu: '',
+          alias: '',
+          cuit: '',
         },
         transferInstructions:
           'Transferí el monto exacto y enviá el comprobante por WhatsApp para confirmar tu pedido.',
@@ -916,22 +916,45 @@ async function seed() {
       slug: 'terminos-y-condiciones',
       template: 'legal',
       excerpt: 'Condiciones de compra.',
-      content: '<h2>Términos y condiciones</h2><p>Texto base a completar por el negocio.</p>',
+      content: `<p>Estos términos regulan el uso de la tienda online de Poroto Petshop, con domicilio en Av. Juan B. Justo 4394, Caballito, Ciudad Autónoma de Buenos Aires. Para consultas, escribinos a hola@porotopetshop.com o al +54 11 6258-9131.</p>
+<h2>Productos y precios</h2>
+<p>Los precios están expresados en pesos argentinos y pueden actualizarse sin previo aviso. El precio aplicable es el vigente al momento de confirmar el pedido. Las imágenes son ilustrativas y las cantidades están sujetas a stock disponible.</p>
+<h2>Pedidos y pagos</h2>
+<p>Los pedidos se realizan desde la tienda y se coordinan por WhatsApp o por los medios de pago habilitados. El pedido se considera confirmado cuando validamos el pago o la coordinación con nuestro equipo.</p>
+<h2>Entregas y retiro</h2>
+<p>Hacemos envíos a domicilio dentro de la zona de cobertura informada en la página de Envíos y también podés retirar sin costo en el local. El costo de envío se calcula según la distancia desde el local y puede ser sin cargo según el monto de la compra o el plan contratado. Los días y horarios de entrega se acuerdan al confirmar el pedido.</p>
+<h2>Suscripciones</h2>
+<p>Los planes del Club Suscripciones Poroto son mensuales (cada 4 semanas) y se cobran por adelantado. La caja a medida (BOX SEMANAL) tiene un 25% de descuento sobre el subtotal de productos. El envío es gratis en planes de $30.000 por mes o más y sale $1.500 por zona en el resto. Podés pausar, saltear una entrega, cambiar el día o cancelar sin penalidad hasta 48 horas antes del armado de cada entrega.</p>
+<h2>Cambios, devoluciones y arrepentimiento</h2>
+<p>Si el producto llega dañado o no coincide con lo pedido, contactanos para coordinar el cambio o la devolución. También podés ejercer el derecho de arrepentimiento dentro de los 10 días corridos de recibida la compra escribiendo a hola@porotopetshop.com o por WhatsApp.</p>
+<h2>Modificaciones</h2>
+<p>Podemos actualizar estos términos para reflejar cambios en la tienda o en la normativa vigente. La versión publicada en esta página es la que rige el uso del sitio.</p>`,
     },
     {
       title: 'Política de privacidad',
       slug: 'politica-de-privacidad',
       template: 'legal',
       excerpt: 'Cómo tratamos tus datos.',
-      content: '<h2>Política de privacidad</h2><p>Texto base a completar por el negocio.</p>',
+      content: `<p>En Poroto Petshop cuidamos los datos personales que nos compartís al comprar, suscribirte o contactarnos. Esta política explica qué información usamos y cómo la protegemos.</p>
+<h2>Datos que recopilamos</h2>
+<p>Cuando hacés un pedido o te suscribís guardamos tu nombre, apellido, email, teléfono, dirección de entrega y el detalle de tus pedidos o suscripciones. Si creás una cuenta, almacenamos tus credenciales cifradas y tus direcciones guardadas. No guardamos los números completos de tarjetas.</p>
+<h2>Para qué los usamos</h2>
+<p>Usamos tus datos para preparar y entregar pedidos y suscripciones, coordinar entregas, enviarte confirmaciones y responder consultas. Solo enviamos comunicaciones comerciales si las aceptaste.</p>
+<h2>Con quién los compartimos</h2>
+<p>Para operar la tienda trabajamos con proveedores tecnológicos como Mercado Pago (pagos), Cloudinary (imágenes), servicios de email y mensajería, y el alojamiento del sitio. Compartimos solo la información necesaria para que puedan prestar el servicio.</p>
+<h2>Tus derechos</h2>
+<p>Podés solicitar el acceso, la rectificación, la actualización o la eliminación de tus datos escribiéndonos a hola@porotopetshop.com. También podés pedir la baja de comunicaciones comerciales en cualquier momento.</p>
+<h2>Seguridad y conservación</h2>
+<p>Guardamos la información con medidas de seguridad razonables y la conservamos mientras sea necesaria para los fines descriptos o para cumplir obligaciones legales.</p>`,
     },
     {
       title: 'Botón de arrepentimiento',
       slug: 'boton-de-arrepentimiento',
       template: 'legal',
       excerpt: 'Derecho de arrepentimiento.',
-      content:
-        '<h2>Botón de arrepentimiento</h2><p>Podés solicitar la cancelación de tu compra dentro de los 10 días corridos.</p>',
+      content: `<p>Si te arrepentiste de tu compra, podés solicitar la cancelación dentro de los 10 días corridos de haber recibido el producto, sin costo y sin necesidad de justificar el motivo.</p>
+<h2>Cómo solicitarlo</h2>
+<p>Escribinos a <a href="mailto:hola@porotopetshop.com">hola@porotopetshop.com</a> o por <a href="https://wa.me/5491162589131" target="_blank" rel="noopener noreferrer">WhatsApp</a> con tu número de pedido y los datos de la compra. Si ya abonaste, coordinamos la devolución del importe por el mismo medio de pago.</p>`,
     },
   ];
 
@@ -1006,15 +1029,15 @@ async function seed() {
       location: 'header',
       items: [
         { label: 'Inicio', url: '/', order: 1 },
-        { label: 'Perros', url: '/alimento-balanceado/alimento-para-perros', order: 2 },
-        { label: 'Gatos', url: '/alimento-balanceado/alimento-para-gatos', order: 3 },
+        { label: 'Perros', url: '/alimento-para-perros', order: 2 },
+        { label: 'Gatos', url: '/alimento-para-gatos', order: 3 },
         {
           label: 'Accesorios',
           url: '/accesorios',
           order: 4,
           children: [
-            { label: 'Juguetes', url: '/accesorios/juguetes', order: 1 },
-            { label: 'Camas', url: '/accesorios/camas', order: 2 },
+            { label: 'Juguetes', url: '/juguetes', order: 1 },
+            { label: 'Camas', url: '/camas', order: 2 },
           ],
         },
         { label: 'Blog', url: '/blog', order: 5 },

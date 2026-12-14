@@ -12,7 +12,9 @@ let mongod;
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
-  await mongoose.connect(mongod.getUri('poroto-exclusive-products-test'));
+  await mongoose.connect(mongod.getUri('poroto-exclusive-products-test'), {
+    runtimeAdapters: { os: require('os') },
+  });
   await Product.init();
 });
 
