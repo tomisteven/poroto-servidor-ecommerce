@@ -675,14 +675,14 @@ async function getCategoryPreviewImages(categories) {
 
 async function getHome() {
   const now = new Date();
-  const [sections, banners, settings] = await Promise.all([
+  const [sections, banners, settings, categoryTree] = await Promise.all([
     HomeSection.find({ isActive: true, status: 'publicado' }).sort('order').lean(),
     listBanners(),
     SiteSettings.findOne({ key: 'site' }).lean(),
+    getCategoryTree(),
   ]);
 
   const heroBanners = banners.filter((banner) => banner.position === 'hero');
-  const categoryTree = await getCategoryTree();
   const flatCategories = [];
   const walk = (items) => {
     items.forEach((item) => {
@@ -693,18 +693,17 @@ async function getHome() {
   walk(categoryTree);
   const categoryBySlug = new Map(flatCategories.map((category) => [category.slug, category]));
 
-  const data = [];
-
-  for (const section of sections) {
-    const content = section.content || {};
-    const item = {
-      id: section._id.toString(),
-      name: section.name,
-      type: section.type,
-      order: section.order,
-      content,
-      data: null,
-    };
+  const data = await Promise.all(
+    sections.map(async (section) => {
+      const content = section.content || {};
+      const item = {
+        id: section._id.toString(),
+        name: section.name,
+        type: section.type,
+        order: section.order,
+        content,
+        data: null,
+      };
 
     if (section.type === 'hero') {
       item.data = {
@@ -832,8 +831,9 @@ async function getHome() {
       item.data = { business: settings?.business || null };
     }
 
-    data.push(item);
-  }
+      return item;
+    })
+  );
 
   return {
     sections: data,

@@ -1,4 +1,5 @@
 const Product = require('../models/Product');
+const Category = require('../models/Category');
 const Subscription = require('../models/Subscription');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
 const AppError = require('../utils/AppError');
@@ -76,17 +77,29 @@ function publicProduct(product) {
 }
 
 async function getCustomCatalog() {
-  const products = await Product.find({ status: 'activo' })
-    .select(
-      'name slug shortDescription type species category images price offerPrice offerStartsAt offerEndsAt pricePerKg saleByKg stock stockKg bulkMinKg bulkStepKg weightKg subscriptionOnly'
-    )
-    .populate('category', 'name slug')
-    .sort({ subscriptionOnly: -1, name: 1 })
-    .limit(500)
-    .lean();
+  const [products, categories] = await Promise.all([
+    Product.find({ status: 'activo' })
+      .select(
+        'name slug shortDescription type species category images price offerPrice offerStartsAt offerEndsAt pricePerKg saleByKg stock stockKg bulkMinKg bulkStepKg weightKg subscriptionOnly'
+      )
+      .sort({ subscriptionOnly: -1, name: 1 })
+      .limit(500)
+      .lean(),
+    Category.find().select('name slug').lean(),
+  ]);
+  const categoriesById = new Map(
+    categories.map((category) => [category._id.toString(), category])
+  );
 
   return products
-    .map(publicProduct)
+    .map((product) =>
+      publicProduct({
+        ...product,
+        category: product.category
+          ? categoriesById.get(String(product.category)) || product.category
+          : null,
+      })
+    )
     .filter((product) => product.price > 0)
     .sort(
       (a, b) =>

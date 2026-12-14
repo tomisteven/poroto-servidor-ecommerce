@@ -441,55 +441,107 @@ async function bulkUpdateProducts({ ids, action, categoryId, brandId, tagId, per
 }
 
 async function getCatalogSummary() {
-  const lowStockFilter = {
-    status: { $ne: 'archivado' },
-    $or: [
-      { type: PRODUCT_TYPES.UNIT, $expr: { $lte: ['$stock', '$minStock'] } },
-      { type: PRODUCT_TYPES.BULK, $expr: { $lte: ['$stockKg', '$minStockKg'] } },
-    ],
-  };
-
-  const [
-    totalProducts,
-    activeProducts,
-    draftProducts,
-    archivedProducts,
-    lowStockProducts,
-    outOfStockProducts,
-    featuredProducts,
-    totalCategories,
-    totalBrands,
-    totalTags,
-    totalMedia,
-  ] = await Promise.all([
-    Product.countDocuments(),
-    Product.countDocuments({ status: 'activo' }),
-    Product.countDocuments({ status: 'borrador' }),
-    Product.countDocuments({ status: 'archivado' }),
-    Product.countDocuments(lowStockFilter),
-    Product.countDocuments({
-      status: { $ne: 'archivado' },
-      $or: [
-        { type: PRODUCT_TYPES.UNIT, stock: { $lte: 0 } },
-        { type: PRODUCT_TYPES.BULK, stockKg: { $lte: 0 } },
-      ],
-    }),
-    Product.countDocuments({ isFeatured: true, status: { $ne: 'archivado' } }),
+  const [productCounts, totalCategories, totalBrands, totalTags, totalMedia] = await Promise.all([
+    Product.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          active: { $sum: { $cond: [{ $eq: ['$status', 'activo'] }, 1, 0] } },
+          draft: { $sum: { $cond: [{ $eq: ['$status', 'borrador'] }, 1, 0] } },
+          archived: { $sum: { $cond: [{ $eq: ['$status', 'archivado'] }, 1, 0] } },
+          lowStock: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $ne: ['$status', 'archivado'] },
+                    {
+                      $or: [
+                        {
+                          $and: [
+                            { $eq: ['$type', PRODUCT_TYPES.UNIT] },
+                            { $lte: ['$stock', '$minStock'] },
+                          ],
+                        },
+                        {
+                          $and: [
+                            { $eq: ['$type', PRODUCT_TYPES.BULK] },
+                            { $lte: ['$stockKg', '$minStockKg'] },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          outOfStock: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $ne: ['$status', 'archivado'] },
+                    {
+                      $or: [
+                        {
+                          $and: [
+                            { $eq: ['$type', PRODUCT_TYPES.UNIT] },
+                            { $lte: ['$stock', 0] },
+                          ],
+                        },
+                        {
+                          $and: [
+                            { $eq: ['$type', PRODUCT_TYPES.BULK] },
+                            { $lte: ['$stockKg', 0] },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          featured: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$isFeatured', true] },
+                    { $ne: ['$status', 'archivado'] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
     Category.countDocuments(),
     Brand.countDocuments(),
     Tag.countDocuments(),
     MediaAsset.countDocuments(),
   ]);
 
+  const counts = productCounts[0] || {};
+
   return {
     products: {
-      total: totalProducts,
-      active: activeProducts,
-      draft: draftProducts,
-      archived: archivedProducts,
-      lowStock: lowStockProducts,
-      outOfStock: outOfStockProducts,
-      featured: featuredProducts,
+      total: counts.total || 0,
+      active: counts.active || 0,
+      draft: counts.draft || 0,
+      archived: counts.archived || 0,
+      lowStock: counts.lowStock || 0,
+      outOfStock: counts.outOfStock || 0,
+      featured: counts.featured || 0,
     },
     categories: totalCategories,
     brands: totalBrands,
