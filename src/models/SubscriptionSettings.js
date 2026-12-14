@@ -1,9 +1,20 @@
 const mongoose = require('mongoose');
 const { baseSchemaOptions } = require('./base');
 
+const heroImageSchema = new mongoose.Schema(
+  {
+    url: { type: String, required: true, trim: true },
+    publicId: { type: String, required: true, trim: true },
+    alt: { type: String, required: true, trim: true, maxlength: 180 },
+  },
+  { _id: false }
+);
+
 const subscriptionSettingsSchema = new mongoose.Schema(
   {
     key: { type: String, default: 'subscriptions', unique: true, immutable: true },
+    // Foto principal del banner de la página de suscripciones.
+    heroImage: { type: heroImageSchema, default: undefined },
     subscriberDiscountPercent: { type: Number, min: 0, max: 100, default: 5 },
     customDiscountPercent: { type: Number, min: 0, max: 100, default: 25 },
     frequencies: {
@@ -40,7 +51,7 @@ const subscriptionSettingsSchema = new mongoose.Schema(
     foundersBenefit: {
       type: String,
       trim: true,
-      default: 'Beneficio exclusivo de por vida para los primeros suscriptores.',
+      default: 'Entrá ahora y conservá tu beneficio de por vida.',
     },
     termsHtml: { type: String, default: '' },
     termsVersion: { type: String, trim: true, default: '1.0' },

@@ -220,4 +220,56 @@ describe('planes predeterminados y costos', () => {
     expect(stored.deliveriesCount).toBe(0);
     expect(stored.billingPlan.monthlyAmount).toBe(40000);
   });
+
+  test('cobra envío en planes de menos de $30.000', async () => {
+    const { plan } = await createFixture();
+    plan.price = 20000;
+    plan.priceVariants = [];
+    plan.freeShipping = true;
+    plan.templateItems = [plan.templateItems[0]];
+    await plan.save();
+    const settings = await getSubscriptionSettings();
+    const quote = await quoteSubscription({ plan, settings, validateStock: false });
+
+    expect(quote.totals.subtotal).toBe(20000);
+    expect(quote.totals.shipping).toBe(1500);
+    expect(quote.totals.total).toBe(21500);
+  });
+
+  test('en la caja a medida calcula el envío sobre el total con 25% OFF', async () => {
+    const { food, snack } = await createFixture();
+    const settings = await getSubscriptionSettings();
+    const customPlan = await SubscriptionPlan.create({
+      name: 'Caja a medida test',
+      slug: 'caja-a-medida-test',
+      type: 'personalizado',
+      isCustom: true,
+      discountPercent: 25,
+      frequencies: [4],
+      billingPeriod: 'monthly',
+      isActive: true,
+    });
+
+    const reachesFreeShipping = await quoteSubscription({
+      plan: customPlan,
+      items: [{ productId: food._id, modality: 'unit', quantity: 1 }],
+      settings,
+      validateStock: false,
+    });
+    expect(reachesFreeShipping.totals.subtotal).toBe(40000);
+    expect(reachesFreeShipping.totals.discount).toBe(10000);
+    expect(reachesFreeShipping.totals.shipping).toBe(0);
+    expect(reachesFreeShipping.totals.total).toBe(30000);
+
+    const paysShipping = await quoteSubscription({
+      plan: customPlan,
+      items: [{ productId: snack._id, modality: 'unit', quantity: 10 }],
+      settings,
+      validateStock: false,
+    });
+    expect(paysShipping.totals.subtotal).toBe(30000);
+    expect(paysShipping.totals.discount).toBe(7500);
+    expect(paysShipping.totals.shipping).toBe(1500);
+    expect(paysShipping.totals.total).toBe(24000);
+  });
 });

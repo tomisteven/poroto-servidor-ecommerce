@@ -89,6 +89,12 @@ function publicSubscriptionSettings(settings = {}) {
   const foundersClaimed = Number(settings.foundersClaimed) || 0;
 
   return {
+    heroImage: settings.heroImage?.url
+      ? {
+          url: settings.heroImage.url,
+          alt: settings.heroImage.alt || 'Gato en el Club Poroto',
+        }
+      : null,
     subscriberDiscountPercent: Number(settings.subscriberDiscountPercent) || 0,
     customDiscountPercent: Number(settings.customDiscountPercent) || 0,
     frequencies: allowedFrequencies(settings),

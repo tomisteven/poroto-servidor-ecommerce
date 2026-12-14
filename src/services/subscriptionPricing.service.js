@@ -477,9 +477,8 @@ function quoteSubscriptionShipping({ plan = {}, discountedSubtotal = 0, settings
     settings.freeShippingMin === null || settings.freeShippingMin === undefined
       ? 30000
       : Number(settings.freeShippingMin) || 0;
-  const freeByPlan = Boolean(plan.freeShipping);
   const freeByThreshold = threshold > 0 && Number(discountedSubtotal) >= threshold;
-  const free = freeByPlan || freeByThreshold;
+  const free = freeByThreshold;
 
   return {
     deliveryMethod: 'delivery',
@@ -487,7 +486,7 @@ function quoteSubscriptionShipping({ plan = {}, discountedSubtotal = 0, settings
     fee: roundMoney(fee),
     threshold: roundMoney(threshold),
     freeShippingApplied: free,
-    freeByPlan,
+    freeByPlan: false,
     freeByThreshold,
     actualCost: roundMoney(actualCost),
     pending: false,

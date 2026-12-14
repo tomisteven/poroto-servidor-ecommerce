@@ -142,7 +142,7 @@ describe('cálculo de suscripciones', () => {
     expect(totals.costSource).toBe('estimate');
   });
 
-  test('cobra envío fijo y libera desde el umbral o por plan', () => {
+  test('cobra envío fijo y libera desde el umbral', () => {
     const base = quoteSubscriptionShipping({
       plan: {},
       discountedSubtotal: 20000,
@@ -159,13 +159,13 @@ describe('cálculo de suscripciones', () => {
     expect(freeByThreshold.cost).toBe(0);
     expect(freeByThreshold.freeByThreshold).toBe(true);
 
-    const freeByPlan = quoteSubscriptionShipping({
+    const underThresholdWithFlag = quoteSubscriptionShipping({
       plan: { freeShipping: true },
-      discountedSubtotal: 10000,
+      discountedSubtotal: 22500,
       settings: { shippingFee: 1500, shippingCost: 1200, freeShippingMin: 30000 },
     });
-    expect(freeByPlan.cost).toBe(0);
-    expect(freeByPlan.freeByPlan).toBe(true);
+    expect(underThresholdWithFlag.cost).toBe(1500);
+    expect(underThresholdWithFlag.freeShippingApplied).toBe(false);
   });
   test('detecta cambios de precio sobre el umbral', () => {
     expect(calculatePriceChange(10000, 10400, 5).changed).toBe(false);

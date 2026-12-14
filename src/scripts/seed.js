@@ -649,7 +649,7 @@ async function seed() {
     defaultDeliveryWindow: '10:00 a 19:00',
     foundersEnabled: true,
     foundersCupo: 20,
-    foundersBenefit: 'Precio fundador y beneficio exclusivo de por vida.',
+    foundersBenefit: 'Entrá ahora y conservá tu beneficio de por vida.',
     termsHtml:
       '<p>El servicio de suscripción es de cuidado y nutrición. No reemplaza una consulta veterinaria. Podés pausar, saltar o cancelar hasta 48 horas antes del armado.</p>',
     termsVersion: '1.0',

@@ -25,13 +25,14 @@ const CATEGORIES = [
   {
     name: 'Piedras sanitarias',
     slug: 'piedras',
-    description: 'Reposición de piedras y maderitas sanitarias para el arenero.',
+    description: 'Piedritas y maderitas sin salir de casa.',
     order: 1,
   },
   {
     name: 'Piedras + comida',
     slug: 'piedras-comida',
-    description: 'Piedras sanitarias y alimento balanceado en una sola suscripción.',
+    description:
+      'Comida y piedritas en una sola entrega, con envío gratis. El precio depende de la comida que elijas.',
     order: 2,
   },
   {
@@ -41,6 +42,12 @@ const CATEGORIES = [
     order: 3,
   },
 ];
+
+const DEFAULT_HERO_IMAGE = {
+  url: 'https://res.cloudinary.com/rgdqfigi/image/upload/v1793807505/poroto-petshop/products/file_wa1kfj.jpg',
+  publicId: 'poroto-petshop/products/file_wa1kfj',
+  alt: 'Gato comiendo de su plato',
+};
 
 function component({ slot, label, product, quantity, modality = 'unit', cadence = 'every_delivery', role = 'base' }) {
   return {
@@ -126,14 +133,14 @@ async function main() {
       type: 'piedras',
       category: categories.piedras,
       level: 'basico',
-      description: '8 kg de piedras sanitarias al mes, 1 kg de maderitas y un snack o accesorio.',
+      description: 'Lo esencial para el mes, más un snack o accesorio.',
       price: 20000,
       costEstimate: 11400,
       includedItems: [
         '8 kg de piedras sanitarias al mes',
         '1 kg de maderitas sanitarias por mes',
         '1 snack o accesorio',
-        'Envío coordinado',
+        'Envío $1.500 por zona',
       ],
       benefits: ['Reposición mensual', 'Sin permanencia', 'Pausá o cancelá cuando quieras'],
       templateItems: [
@@ -149,17 +156,16 @@ async function main() {
       type: 'piedras',
       category: categories.piedras,
       level: 'premium',
-      description: '12 kg de piedras al mes, 1 kg de maderitas, un juguete y envío sin cargo.',
+      description: '4 kg más de piedritas y un juguete por $2.500 más.',
       price: 22500,
       costEstimate: 12840,
-      freeShipping: true,
       includedItems: [
         '12 kg de piedras sanitarias al mes',
         '1 kg de maderitas sanitarias por mes',
         '1 juguete',
-        'Envío sin cargo',
+        'Envío $1.500 por zona',
       ],
-      benefits: ['Envío sin cargo', 'Más piedras por mes', 'Sin permanencia'],
+      benefits: ['Mejor precio por kilo', 'Más piedritas por mes', 'Sin permanencia'],
       templateItems: [
         component({ slot: 'piedras', label: 'Piedras sanitarias', product: p.piedras, quantity: 3 }),
         component({ slot: 'maderitas', label: 'Maderitas sanitarias', product: p.maderitas, quantity: 1 }),
@@ -173,7 +179,7 @@ async function main() {
       type: 'piedras',
       category: categories.piedras,
       level: 'completo',
-      description: '16 kg de piedras al mes, 2 kg de maderitas, accesorio y litera cada 2 meses.',
+      description: 'Para areneros exigentes o casas con más de un gato. Envío gratis.',
       price: 35000,
       costEstimate: 19800,
       includedItems: [
@@ -181,6 +187,7 @@ async function main() {
         '2 kg de maderitas sanitarias por mes',
         '1 accesorio',
         '1 litera cada 2 meses',
+        'Envío gratis',
       ],
       benefits: ['Máxima reposición', 'Accesorio y litera', 'Sin permanencia'],
       templateItems: [
@@ -203,7 +210,7 @@ async function main() {
       type: 'piedras_comida',
       category: categories['piedras-comida'],
       level: 'basico',
-      description: '500 g de comida a elección, 8 kg de piedras al mes, 1 kg de maderitas y un accesorio o juguete.',
+      description: 'La forma más fácil de probar el club.',
       price: 0,
       priceVariants: foodVariants('basico'),
       includedItems: [
@@ -211,6 +218,7 @@ async function main() {
         '8 kg de piedras sanitarias al mes',
         '1 kg de maderitas sanitarias',
         '1 accesorio o juguete',
+        'Envío gratis',
       ],
       benefits: ['Elegís el alimento', 'Reposición mensual', 'Sin permanencia'],
       templateItems: [
@@ -226,7 +234,7 @@ async function main() {
       type: 'piedras_comida',
       category: categories['piedras-comida'],
       level: 'premium',
-      description: '1 kg de comida a elección, 12 kg de piedras al mes, 1 kg de maderitas y un accesorio o juguete.',
+      description: 'El doble de comida que el Básico y más piedritas.',
       price: 0,
       priceVariants: foodVariants('premium'),
       includedItems: [
@@ -234,6 +242,7 @@ async function main() {
         '12 kg de piedras sanitarias al mes',
         '1 kg de maderitas sanitarias',
         '1 accesorio o juguete',
+        'Envío gratis',
       ],
       benefits: ['Elegís el alimento', 'Más comida y piedras', 'Sin permanencia'],
       templateItems: [
@@ -249,7 +258,7 @@ async function main() {
       type: 'piedras_comida',
       category: categories['piedras-comida'],
       level: 'completo',
-      description: '1 kg de comida a elección, 16 kg de piedras al mes, 2 kg de maderitas, accesorio y litera cada 2 meses.',
+      description: 'Nuestro plan más completo, con accesorio y litera cada 2 meses.',
       price: 0,
       priceVariants: foodVariants('completo'),
       includedItems: [
@@ -258,6 +267,7 @@ async function main() {
         '2 kg de maderitas sanitarias',
         '1 accesorio',
         '1 litera cada 2 meses',
+        'Envío gratis',
       ],
       benefits: ['Elegís el alimento', 'Máxima reposición', 'Accesorio y litera'],
       templateItems: [
@@ -288,6 +298,7 @@ async function main() {
           deliveryFrequencyWeeks: 4,
           allowExtras: true,
           applySubscriberDiscount: false,
+          freeShipping: false,
           isActive: true,
           isCustom: false,
           isFeatured: plan.slug === 'piedras-premium' || plan.slug === 'piedras-comida-premium',
@@ -360,9 +371,22 @@ async function main() {
         shippingCost: 1500,
         freeShippingMin: 30000,
         deliveryDays: ['Lunes', 'Viernes'],
+        foundersBenefit: 'Entrá ahora y conservá tu beneficio de por vida.',
       },
     },
     { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  await SubscriptionSettings.updateOne(
+    {
+      key: 'subscriptions',
+      $or: [
+        { heroImage: { $exists: false } },
+        { heroImage: null },
+        { 'heroImage.url': { $in: ['', null] } },
+      ],
+    },
+    { $set: { heroImage: DEFAULT_HERO_IMAGE } }
   );
 
   console.log('Seed de suscripciones completado.');

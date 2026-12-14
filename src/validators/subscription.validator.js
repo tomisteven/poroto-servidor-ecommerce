@@ -120,6 +120,7 @@ const subscriptionPlanSchema = z.object({
 });
 
 const subscriptionSettingsSchema = z.object({
+  heroImage: imageSchema,
   subscriberDiscountPercent: z.coerce.number().min(0).max(100).optional().default(5),
   customDiscountPercent: z.coerce.number().min(0).max(100).optional().default(25),
   frequencies: frequencySchema,
