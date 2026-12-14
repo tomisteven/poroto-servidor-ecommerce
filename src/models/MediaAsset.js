@@ -7,7 +7,7 @@ const mediaAssetSchema = new mongoose.Schema(
     publicId: { type: String, required: true, unique: true, trim: true },
     folder: {
       type: String,
-      enum: ['products', 'banners', 'pages', 'brand', 'blog', 'general'],
+      enum: ['products', 'banners', 'pages', 'brand', 'blog', 'subscriptions', 'general'],
       default: 'general',
       index: true,
     },
