@@ -10,6 +10,7 @@ const Post = require('../models/Post');
 const Faq = require('../models/Faq');
 const SiteSettings = require('../models/SiteSettings');
 const Redirect = require('../models/Redirect');
+const SubscriptionPlan = require('../models/SubscriptionPlan');
 const { listPlans, publicPlan } = require('./subscriptionPlan.service');
 const { getPublicSubscriptionSettings } = require('./subscriptionSettings.service');
 const AppError = require('../utils/AppError');
@@ -542,6 +543,11 @@ async function listBrands() {
 async function getBrandBySlug(slug) {
   const brand = await Brand.findOne({ slug, isActive: true }).lean();
   if (!brand) throw new AppError('La marca no existe.', 404, 'BRAND_NOT_FOUND');
+  const productCount = await Product.countDocuments({
+    brand: brand._id,
+    status: 'activo',
+    subscriptionOnly: { $ne: true },
+  });
   return {
     id: brand._id.toString(),
     name: brand.name,
@@ -549,6 +555,7 @@ async function getBrandBySlug(slug) {
     description: brand.description || '',
     logo: publicImage(brand.logo),
     website: brand.website || '',
+    productCount,
     seo: brand.seo || {},
   };
 }
@@ -1015,22 +1022,100 @@ async function listRedirects() {
 }
 
 async function getSitemapData() {
-  const [products, categories, pages, posts] = await Promise.all([
-    Product.find({ status: 'activo', subscriptionOnly: { $ne: true } })
-      .select('slug updatedAt')
-      .lean(),
-    Category.find({ isActive: true }).select('slug updatedAt').lean(),
-    Page.find({ status: 'publicado', 'seo.noindex': { $ne: true } }).select('slug updatedAt').lean(),
-    Post.find({ status: 'publicado', 'seo.noindex': { $ne: true } })
-      .select('slug updatedAt')
-      .lean(),
-  ]);
+  const [products, categories, pages, posts, brands, plans, productBrandIds, categoryCounts] =
+    await Promise.all([
+      Product.find({
+        status: 'activo',
+        subscriptionOnly: { $ne: true },
+        'seo.noindex': { $ne: true },
+      })
+        .select('slug updatedAt images')
+        .lean(),
+      Category.find({ isActive: true, 'seo.noindex': { $ne: true } })
+        .select('slug updatedAt image parent')
+        .lean(),
+      Page.find({ status: 'publicado', 'seo.noindex': { $ne: true } })
+        .select('slug updatedAt coverImage')
+        .lean(),
+      Post.find({ status: 'publicado', 'seo.noindex': { $ne: true } })
+        .select('slug updatedAt coverImage')
+        .lean(),
+      Brand.find({ isActive: true, 'seo.noindex': { $ne: true } })
+        .select('slug updatedAt logo')
+        .lean(),
+      SubscriptionPlan.find({
+        isActive: true,
+        isCustom: { $ne: true },
+        'seo.noindex': { $ne: true },
+      })
+        .select('slug updatedAt')
+        .lean(),
+      Product.distinct('brand', {
+        status: 'activo',
+        subscriptionOnly: { $ne: true },
+        brand: { $ne: null },
+      }),
+      Product.aggregate([
+        { $match: { status: 'activo', subscriptionOnly: { $ne: true } } },
+        { $group: { _id: '$category', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+  const imageUrls = (list = []) =>
+    (list || [])
+      .map((image) => (image && image.url ? image.url : ''))
+      .filter(Boolean);
+  const brandIds = new Set(productBrandIds.map((id) => String(id)));
+  const countByCategory = new Map(categoryCounts.map((row) => [String(row._id), row.count]));
+  const childrenByParent = new Map();
+  for (const category of categories) {
+    const parentId = category.parent ? String(category.parent) : '';
+    if (!parentId) continue;
+    if (!childrenByParent.has(parentId)) childrenByParent.set(parentId, []);
+    childrenByParent.get(parentId).push(category);
+  }
+  const hasProducts = (category, visited = new Set()) => {
+    const id = String(category._id);
+    if (visited.has(id)) return false;
+    visited.add(id);
+    if ((countByCategory.get(id) || 0) > 0) return true;
+    return (childrenByParent.get(id) || []).some((child) => hasProducts(child, visited));
+  };
 
   return {
-    products: products.map((item) => ({ slug: item.slug, updatedAt: item.updatedAt })),
-    categories: categories.map((item) => ({ slug: item.slug, updatedAt: item.updatedAt })),
-    pages: pages.map((item) => ({ slug: item.slug, updatedAt: item.updatedAt })),
-    posts: posts.map((item) => ({ slug: item.slug, updatedAt: item.updatedAt })),
+    products: products.map((item) => ({
+      slug: item.slug,
+      updatedAt: item.updatedAt,
+      images: imageUrls(item.images),
+    })),
+    categories: categories
+      .filter((item) => hasProducts(item))
+      .map((item) => ({
+        slug: item.slug,
+        updatedAt: item.updatedAt,
+        images: imageUrls([item.image]),
+      })),
+    pages: pages.map((item) => ({
+      slug: item.slug,
+      updatedAt: item.updatedAt,
+      images: imageUrls([item.coverImage]),
+    })),
+    posts: posts.map((item) => ({
+      slug: item.slug,
+      updatedAt: item.updatedAt,
+      images: imageUrls([item.coverImage]),
+    })),
+    brands: brands
+      .filter((item) => brandIds.has(String(item._id)))
+      .map((item) => ({
+        slug: item.slug,
+        updatedAt: item.updatedAt,
+        images: imageUrls([item.logo]),
+      })),
+    plans: plans.map((item) => ({
+      slug: item.slug,
+      updatedAt: item.updatedAt,
+    })),
   };
 }
 
