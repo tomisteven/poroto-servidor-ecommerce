@@ -590,7 +590,7 @@ async function seed() {
       order: 9,
       content: {
         title: 'Programa de suscripciones',
-        text: 'Piedritas y comida para tu gato, todos los meses en tu puerta.',
+        text: 'Un BOX por semana en tu puerta: 4 entregas al mes con precio mensual.',
         limit: 4,
       },
     },
@@ -651,7 +651,7 @@ async function seed() {
     foundersCupo: 20,
     foundersBenefit: 'Entrá ahora y conservá tu beneficio de por vida.',
     termsHtml:
-      '<p>El servicio de suscripción es de cuidado y nutrición. No reemplaza una consulta veterinaria. Podés pausar, saltar o cancelar hasta 48 horas antes del armado.</p>',
+      '<p>El servicio de suscripción es de cuidado y nutrición. No reemplaza una consulta veterinaria. Los planes mensuales se entregan una vez por semana (4 boxes al mes). Podés pausar, saltar o cancelar hasta 48 horas antes del armado.</p>',
     termsVersion: '1.0',
     consentText:
       'Acepto guardar los datos de mi mascota y recibir comunicaciones sobre mi suscripción.',
@@ -839,28 +839,29 @@ async function seed() {
       name: 'Suscripción a gusto del cliente',
       slug: 'suscripcion-a-gusto',
       description:
-        'Armá tu propia suscripción con los productos de la tienda, las cantidades y la frecuencia que elijas. Incluye 25% de descuento por ser recurrente.',
+        'Armá tu propia suscripción con los productos de la tienda y las cantidades de cada BOX. Vos elegís la frecuencia: todas las semanas o cada 1, 2, 4, 6 u 8 semanas. Incluye 25% de descuento recurrente en cada entrega.',
       type: 'personalizado',
       isCustom: true,
       templateItems: [],
       frequencies: [1, 2, 4, 6, 8],
       price: 0,
       includedItems: [
-        'Elegís los productos de la tienda',
-        'Cantidades y frecuencia a medida',
-        '25% de descuento por suscripción recurrente',
+        'Elegís los productos y las cantidades de cada BOX',
+        'Elegís la frecuencia: cada 1, 2, 4, 6 u 8 semanas',
+        '25% de descuento en cada entrega',
         'Entrega coordinada a domicilio',
       ],
       discountPercent: 25,
       benefits: [
         'Productos y cantidades a elección',
-        '25% de descuento recurrente',
+        'Vos elegís la frecuencia de entrega',
+        '25% de descuento recurrente en cada entrega',
         'Pausá o cancelá cuando quieras',
       ],
       seo: {
-        metaTitle: 'Suscripción a gusto del cliente',
+        metaTitle: 'BOX a medida | Suscripción a gusto del cliente',
         metaDescription:
-          'Armá tu suscripción de alimentos y cuidado para mascotas con un 25% de descuento y entrega a domicilio.',
+          'Armá tu suscripción con los productos, cantidades y la frecuencia que elijas: cada 1, 2, 4, 6 u 8 semanas. 25% de descuento en cada entrega y envío a domicilio.',
       },
       isActive: true,
       isFeatured: false,
@@ -924,7 +925,7 @@ async function seed() {
 <h2>Entregas y retiro</h2>
 <p>Hacemos envíos a domicilio dentro de la zona de cobertura informada en la página de Envíos y también podés retirar sin costo en el local. El costo de envío se calcula según la distancia desde el local y puede ser sin cargo según el monto de la compra o el plan contratado. Los días y horarios de entrega se acuerdan al confirmar el pedido.</p>
 <h2>Suscripciones</h2>
-<p>Los planes del Club Suscripciones Poroto son mensuales (cada 4 semanas) y se cobran por adelantado. La caja a medida (BOX SEMANAL) tiene un 25% de descuento sobre el subtotal de productos. El envío es gratis en planes de $30.000 por mes o más y sale $1.500 por zona en el resto. Podés pausar, saltear una entrega, cambiar el día o cancelar sin penalidad hasta 48 horas antes del armado de cada entrega.</p>
+<p>Los planes del Club Suscripciones Poroto son mensuales: el precio es por mes y las entregas son una vez por semana (4 boxes al mes). Las cantidades indicadas en cada plan son por semana. La caja a medida (BOX SEMANAL) tiene un 25% de descuento sobre el subtotal de productos en cada entrega y se entrega con la frecuencia que elija el cliente (cada 1, 2, 4, 6 u 8 semanas). El envío es gratis en planes de $30.000 por mes o más y sale $1.500 por zona en el resto. Podés pausar, saltear una entrega, cambiar el día o cancelar sin penalidad hasta 48 horas antes del armado de cada entrega.</p>
 <h2>Cambios, devoluciones y arrepentimiento</h2>
 <p>Si el producto llega dañado o no coincide con lo pedido, contactanos para coordinar el cambio o la devolución. También podés ejercer el derecho de arrepentimiento dentro de los 10 días corridos de recibida la compra escribiendo a hola@porotopetshop.com o por WhatsApp.</p>
 <h2>Modificaciones</h2>

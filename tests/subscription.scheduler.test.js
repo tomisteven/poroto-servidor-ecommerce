@@ -59,6 +59,7 @@ async function createFixture({ suffix = 'a', paymentMethod = 'transferencia', pl
     slug: `plan-${suffix}-${Date.now()}`,
     type: 'esencial',
     frequencies: [4],
+    deliveryFrequencyWeeks: 4,
     price: planPrice,
     discountPercent: 0,
   });
@@ -187,6 +188,66 @@ describe('scheduler y cobros de suscripciones', () => {
     expect(delivery.total).toBe(25000);
     expect(delivery.subtotal).toBe(25000);
     expect(delivery.discount).toBe(0);
+  });
+
+  test('en plan mensual con entrega semanal divide el total mensual en 4 entregas', async () => {
+    await SubscriptionSettings.updateOne(
+      { key: 'subscriptions' },
+      {
+        $setOnInsert: {
+          subscriberDiscountPercent: 0,
+          billingLeadDays: 4,
+          priceChangeThresholdPercent: 5,
+          dunningRetryCount: 3,
+          dunningIntervalsDays: [5, 6, 7],
+          shippingFee: 0,
+          shippingCost: 0,
+          freeShippingMin: 0,
+        },
+      },
+      { upsert: true }
+    );
+    const plan = await SubscriptionPlan.create({
+      name: 'Plan semanal',
+      slug: `plan-semanal-${Date.now()}`,
+      type: 'piedras',
+      frequencies: [1],
+      billingPeriod: 'monthly',
+      deliveryFrequencyWeeks: 1,
+      price: 22500,
+      discountPercent: 0,
+    });
+    const weekly = await createFixture({ suffix: 'weekly-monthly', planPrice: 22500 });
+    await Subscription.updateOne(
+      { _id: weekly.subscription._id },
+      {
+        $set: {
+          plan: plan._id,
+          planName: plan.name,
+          frequencyWeeks: 1,
+          billingPeriod: 'monthly',
+        },
+      }
+    );
+    await SubscriptionPlan.deleteOne({ _id: weekly.plan._id });
+
+    const summary = await runSubscriptionScheduler({ now: weekly.now });
+    expect(summary.cycles.created).toBeGreaterThanOrEqual(1);
+
+    const delivery = await SubscriptionDelivery.findOne({ subscription: weekly.subscription._id }).lean();
+    expect(delivery).toBeTruthy();
+    expect(delivery.subtotal).toBe(5625);
+    expect(delivery.total).toBe(5625);
+
+    await markDeliveryPaid(delivery._id, {
+      amount: delivery.total,
+      provider: 'manual',
+      paidAt: weekly.now,
+    });
+    const updated = await Subscription.findById(weekly.subscription._id).lean();
+    const nextBilling = new Date(updated.nextBillingDate).getTime();
+    expect(nextBilling).toBeGreaterThan(weekly.now.getTime() + 5 * 24 * 60 * 60 * 1000);
+    expect(nextBilling).toBeLessThan(weekly.now.getTime() + 12 * 24 * 60 * 60 * 1000);
   });
 
   test('pasa a past_due una transferencia vencida y deja el ciclo sin cobrar', async () => {

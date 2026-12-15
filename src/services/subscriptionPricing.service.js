@@ -7,6 +7,14 @@ const { getSubscriptionSettings } = require('./subscriptionSettings.service');
 
 const HOUR_MS = 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * HOUR_MS;
+const WEEKS_PER_MONTH = 4;
+
+function monthlyDeliveryCountForPlan(plan = {}) {
+  if (plan?.isCustom || plan?.type === 'personalizado') return 1;
+  if ((plan?.billingPeriod || 'monthly') !== 'monthly') return 1;
+  const frequency = Math.max(Number(plan?.deliveryFrequencyWeeks) || WEEKS_PER_MONTH, 1);
+  return Math.max(Math.round(WEEKS_PER_MONTH / frequency), 1);
+}
 
 function roundKg(value) {
   return Math.round((Number(value) || 0) * 1000) / 1000;
@@ -351,8 +359,10 @@ function resolvePlanPriceVariant(plan = {}, variantKey = '') {
   return selected;
 }
 
-function cadenceDue(cadence = 'every_delivery', cycleIndex = 0) {
-  if (cadence === 'bimonthly') return cycleIndex % 2 === 0;
+function cadenceDue(cadence = 'every_delivery', cycleIndex = 0, deliveriesPerMonth = 1) {
+  const perMonth = Math.max(Number(deliveriesPerMonth) || 1, 1);
+  if (cadence === 'bimonthly') return cycleIndex % (perMonth * 2) === 0;
+  if (cadence === 'monthly') return cycleIndex % perMonth === 0;
   if (cadence === 'once') return cycleIndex === 0;
   return true;
 }
@@ -369,6 +379,7 @@ async function buildPlanItems({
 } = {}) {
   const variant = resolvePlanPriceVariant(plan, variantKey);
   const requests = [];
+  const deliveriesPerMonth = monthlyDeliveryCountForPlan(plan);
 
   if (variant?.product) {
     requests.push({
@@ -382,7 +393,7 @@ async function buildPlanItems({
 
   for (const component of plan.templateItems || []) {
     if (!component || component.role === 'food' || component.choiceGroup === 'food') continue;
-    if (!cadenceDue(component.cadence, cycleIndex)) continue;
+    if (!cadenceDue(component.cadence, cycleIndex, deliveriesPerMonth)) continue;
 
     const choiceValue =
       selectedChoices?.[component.choiceGroup] ||
@@ -520,6 +531,7 @@ async function quoteSubscription({
   let builtItems = [];
   let variant = null;
   let extrasSubtotal = 0;
+  let deliveriesPerMonth = 1;
 
   if (plan.isCustom || plan.type === 'personalizado') {
     if (!Array.isArray(items) || items.length === 0) {
@@ -555,7 +567,8 @@ async function quoteSubscription({
     });
     builtItems = built.items;
     variant = built.variant;
-    extrasSubtotal = Number(built.extrasSubtotal) || 0;
+    deliveriesPerMonth = monthlyDeliveryCountForPlan(plan);
+    extrasSubtotal = roundMoney((Number(built.extrasSubtotal) || 0) * deliveriesPerMonth);
   }
 
   const itemSubtotal = roundMoney(
@@ -567,7 +580,7 @@ async function quoteSubscription({
   const useCatalogPrice = plan.priceMode === 'catalog';
   const pricingSubtotal =
     useCatalogPrice || fixedPrice <= 0
-      ? itemSubtotal
+      ? roundMoney(itemSubtotal * deliveriesPerMonth)
       : roundMoney(fixedPrice + extrasSubtotal);
   const discountPercent = effectiveDiscountPercent({
     plan,
@@ -632,4 +645,5 @@ module.exports = {
   resolvePlanPriceVariant,
   buildPlanItems,
   quoteSubscriptionShipping,
+  monthlyDeliveryCountForPlan,
 };

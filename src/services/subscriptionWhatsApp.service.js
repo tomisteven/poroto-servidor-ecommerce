@@ -36,6 +36,15 @@ function buildMessage({ subscription, items = [], intro = '' }) {
   const totals = subscription.totals || {};
   const contact = subscription.contact || {};
   const customerName = [contact.firstName, contact.lastName].filter(Boolean).join(' ');
+  const fixedPlan =
+    subscription.planSnapshot && subscription.planSnapshot.priceMode === 'fixed';
+  const weeklyFixed = fixedPlan && Number(subscription.frequencyWeeks) === 1;
+  const frequency =
+    Number(subscription.frequencyWeeks) === 1
+      ? weeklyFixed
+        ? '1 BOX por semana (4 entregas al mes)'
+        : 'todas las semanas (semanal)'
+      : `cada ${subscription.frequencyWeeks || 4} semanas`;
   const deliveryDay = subscription.preferredDeliveryDay || 'A coordinar';
   const monthlyTotal =
     Number(subscription.billingPlan?.monthlyAmount) || Number(totals.total) || 0;
@@ -44,8 +53,6 @@ function buildMessage({ subscription, items = [], intro = '' }) {
         new Date(subscription.nextDeliveryDate)
       )
     : '';
-  const fixedPlan =
-    subscription.planSnapshot && subscription.planSnapshot.priceMode === 'fixed';
   const lines = [
     intro || 'Hola, quiero confirmar esta suscripción:',
     '',
@@ -56,14 +63,19 @@ function buildMessage({ subscription, items = [], intro = '' }) {
     contact.phone ? `Teléfono: ${contact.phone}` : null,
     contact.email ? `Email: ${contact.email}` : null,
     `Entrega: ${deliveryDay}${nextDeliveryDate ? ` (${nextDeliveryDate})` : ''}`,
-    `Frecuencia: cada ${subscription.frequencyWeeks || 4} semanas`,
+    `Frecuencia: ${frequency}`,
     '',
-    'Productos:',
+    weeklyFixed
+      ? 'Incluye en cada BOX semanal (cantidades por semana):'
+      : 'Productos de cada BOX:',
     ...items.map((item) =>
       fixedPlan
         ? `• ${item.name} — ${formatQuantity(item)}`
         : `• ${item.name} — ${formatQuantity(item)} — ${formatMoney(item.subtotal)}`
     ),
+    weeklyFixed
+      ? 'Las cantidades indicadas son por semana; el total es mensual.'
+      : null,
     '',
     `Subtotal: ${formatMoney(totals.subtotal)}`,
     Number(totals.discount) > 0

@@ -10,6 +10,7 @@ const {
   effectiveDiscountPercent,
   quoteSubscriptionShipping,
   addWeeks,
+  monthlyDeliveryCountForPlan,
 } = require('./subscriptionPricing.service');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -161,14 +162,18 @@ async function buildDeliverySnapshot({
     });
   }
 
-  const subtotal = roundMoney(builtItems.reduce((sum, item) => sum + item.subtotal, 0));
+  const itemsSubtotal = roundMoney(
+    builtItems.reduce((sum, item) => sum + (Number(item.subtotal) || 0), 0)
+  );
+  const deliveriesPerMonth = monthlyDeliveryCountForPlan(resolvedPlan);
+  const deliveryShare = deliveriesPerMonth > 1 ? 1 / deliveriesPerMonth : 1;
   const planPrice = Number(resolvedPlan.price) || 0;
   const variantPrice = variant ? Number(variant.price) || 0 : 0;
   const fixedPrice = variantPrice > 0 ? variantPrice : planPrice;
   const pricingSubtotal =
     resolvedPlan.priceMode === 'catalog' || fixedPrice <= 0
-      ? subtotal
-      : roundMoney(fixedPrice + extrasSubtotal);
+      ? roundMoney(itemsSubtotal * deliveriesPerMonth)
+      : roundMoney(fixedPrice + extrasSubtotal * deliveriesPerMonth);
   const discountPercent =
     planSnapshot
       ? effectiveDiscountPercent({
@@ -192,10 +197,13 @@ async function buildDeliverySnapshot({
   });
   const totals = calculateSubscriptionTotals({
     items: builtItems,
-    subtotal: pricingSubtotal,
-    shippingCost: shipping.cost,
-    shippingActualCost: shipping.actualCost,
-    costEstimate: resolvedPlan.costEstimate,
+    subtotal: roundMoney(pricingSubtotal * deliveryShare),
+    shippingCost: roundMoney(shipping.cost * deliveryShare),
+    shippingActualCost: roundMoney(shipping.actualCost * deliveryShare),
+    costEstimate:
+      resolvedPlan.costEstimate === null || resolvedPlan.costEstimate === undefined
+        ? resolvedPlan.costEstimate
+        : roundMoney((Number(resolvedPlan.costEstimate) || 0) * deliveryShare),
     plan: resolvedPlan,
     settings,
     siteSettings,
@@ -218,6 +226,7 @@ async function buildDeliverySnapshot({
     discountPercent: totals.discountPercent,
     shippingQuote: {
       ...shipping,
+      cost: roundMoney(shipping.cost * deliveryShare),
       address: subscription.address,
       actualCost: undefined,
     },

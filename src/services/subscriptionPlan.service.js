@@ -111,7 +111,7 @@ async function preparePlanData(data, existing = null) {
   prepared.priceMode = data.priceMode || 'fixed';
   prepared.billingPeriod = data.billingPeriod || 'monthly';
   prepared.deliveryFrequencyWeeks = Math.max(
-    Number(data.deliveryFrequencyWeeks) || 4,
+    Number(data.deliveryFrequencyWeeks) || 1,
     1
   );
   prepared.allowExtras = data.allowExtras !== false;

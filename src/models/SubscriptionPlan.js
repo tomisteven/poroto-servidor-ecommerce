@@ -97,7 +97,7 @@ const subscriptionPlanSchema = new mongoose.Schema(
       enum: ['weekly', 'monthly'],
       default: 'monthly',
     },
-    deliveryFrequencyWeeks: { type: Number, min: 1, max: 52, default: 4 },
+    deliveryFrequencyWeeks: { type: Number, min: 1, max: 52, default: 1 },
     allowExtras: { type: Boolean, default: true },
     applySubscriberDiscount: { type: Boolean, default: true },
     costEstimate: { type: Number, min: 0, default: null },

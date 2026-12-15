@@ -96,7 +96,7 @@ const subscriptionPlanSchema = z.object({
   ).optional().default(0),
   priceVariants: z.array(planPriceVariantSchema).max(20).optional().default([]),
   billingPeriod: z.enum(['weekly', 'monthly']).optional().default('monthly'),
-  deliveryFrequencyWeeks: z.coerce.number().int().min(1).max(52).optional().default(4),
+  deliveryFrequencyWeeks: z.coerce.number().int().min(1).max(52).optional().default(1),
   allowExtras: z.boolean().optional().default(true),
   applySubscriberDiscount: z.boolean().optional().default(true),
   costEstimate: z.preprocess(

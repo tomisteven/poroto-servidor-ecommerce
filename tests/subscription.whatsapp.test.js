@@ -48,4 +48,19 @@ describe('mensaje de WhatsApp para suscripciones', () => {
     });
     expect(message).toContain('Piedras sanitarias — 2 u. — $');
   });
+
+  test('en planes mensuales semanales aclara frecuencia y cantidades por semana', () => {
+    const message = buildMessage({
+      subscription: baseSubscription({ frequencyWeeks: 1, planName: 'Piedras Premium' }),
+      items: [
+        { name: 'Piedras sanitarias', modality: 'kilo', quantity: 3, subtotal: 4500 },
+        { name: 'Maderitas sanitarias', modality: 'unit', quantity: 1, subtotal: 2500 },
+        { name: 'Juguete', modality: 'unit', quantity: 1, subtotal: 9500 },
+      ],
+    });
+    expect(message).toContain('Frecuencia: 1 BOX por semana (4 entregas al mes)');
+    expect(message).toContain('Incluye en cada BOX semanal (cantidades por semana):');
+    expect(message).toContain('Piedras sanitarias — 3 kg');
+    expect(message).toContain('Las cantidades indicadas son por semana; el total es mensual.');
+  });
 });

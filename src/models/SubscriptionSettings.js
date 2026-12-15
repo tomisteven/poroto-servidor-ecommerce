@@ -74,7 +74,7 @@ const subscriptionSettingsSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default:
-        'Muy pronto vas a poder elegir tu plan, armar tu BOX SEMANAL y recibir tu reposición en la puerta de tu casa. Dejanos tus datos y te avisamos cuando esté disponible.',
+        'Muy pronto vas a poder elegir tu plan, armar tu BOX SEMANAL y recibir tu pedido en la puerta de tu casa. Dejanos tus datos y te avisamos cuando esté disponible.',
       maxlength: 800,
     },
   },

@@ -102,7 +102,7 @@ async function quotePlan({ slug, variantKey = '', extras = [], selectedChoices =
     validateStock: false,
     cycleIndex: 0,
   });
-  return { plan, quote: publicQuote(quote), frequencyWeeks: plan.deliveryFrequencyWeeks || 4 };
+  return { plan, quote: publicQuote(quote), frequencyWeeks: plan.deliveryFrequencyWeeks || 1 };
 }
 
 async function createPlanSubscription({
@@ -138,7 +138,7 @@ async function createPlanSubscription({
   }
 
   const frequency = assertFrequencyAllowed(
-    frequencyWeeks || plan.deliveryFrequencyWeeks || 4,
+    frequencyWeeks || plan.deliveryFrequencyWeeks || 1,
     plan,
     settings
   );
@@ -221,11 +221,18 @@ async function createPlanSubscription({
         now,
       });
       if ((plan.billingPeriod || 'monthly') === 'monthly') {
+        const monthlyAmount = roundMoney(quote.totals.total);
+        const regularMonthlyAmount = roundMoney(
+          Math.max(
+            (Number(quote.totals.subtotal) || 0) + (Number(quote.totals.shipping) || 0),
+            0
+          )
+        );
         billing.cycle = 'monthly';
-        billing.monthlyAmount = roundMoney(quote.totals.total);
-        billing.weeklyAmount = roundMoney(quote.totals.total / frequency);
-        billing.regularMonthlyAmount = roundMoney(quote.totals.total);
-        billing.regularWeeklyAmount = roundMoney(quote.totals.total / frequency);
+        billing.monthlyAmount = monthlyAmount;
+        billing.weeklyAmount = roundMoney(monthlyAmount / WEEKS_PER_MONTH);
+        billing.regularMonthlyAmount = regularMonthlyAmount;
+        billing.regularWeeklyAmount = roundMoney(regularMonthlyAmount / WEEKS_PER_MONTH);
       }
       return billing;
     })(),

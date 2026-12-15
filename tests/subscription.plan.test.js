@@ -223,6 +223,96 @@ describe('planes predeterminados y costos', () => {
     expect(stored.billingPlan.monthlyAmount).toBe(40000);
   });
 
+  test('en plan mensual con entrega semanal cotiza por mes y entrega ítems por semana', async () => {
+    const { plan, snack } = await createFixture();
+    plan.type = 'piedras_comida';
+    plan.level = 'basico';
+    plan.frequencies = [1];
+    plan.deliveryFrequencyWeeks = 1;
+    plan.billingPeriod = 'monthly';
+    plan.templateItems.push({
+      slot: 'litera',
+      label: 'Litera',
+      product: snack._id,
+      modality: 'unit',
+      quantity: 1,
+      minAmount: 0,
+      required: true,
+      choiceGroup: '',
+      cadence: 'bimonthly',
+      role: 'base',
+      notes: '',
+    });
+    await plan.save();
+    const settings = await getSubscriptionSettings();
+
+    const first = await quoteSubscription({
+      plan,
+      variantKey: 'food',
+      settings,
+      validateStock: false,
+      cycleIndex: 0,
+    });
+    expect(first.totals.total).toBe(40000);
+    expect(first.items.filter((item) => item.name === 'Snack Test')).toHaveLength(1);
+
+    const second = await quoteSubscription({
+      plan,
+      variantKey: 'food',
+      settings,
+      validateStock: false,
+      cycleIndex: 1,
+    });
+    expect(second.items.some((item) => item.name === 'Snack Test')).toBe(false);
+
+    const bimonthly = await quoteSubscription({
+      plan,
+      variantKey: 'food',
+      settings,
+      validateStock: false,
+      cycleIndex: 8,
+    });
+    expect(bimonthly.items.some((item) => item.name === 'Snack Test')).toBe(true);
+
+    const withExtra = await quoteSubscription({
+      plan,
+      variantKey: 'food',
+      extras: [{ productId: snack._id, modality: 'unit', quantity: 1 }],
+      settings,
+      validateStock: false,
+      cycleIndex: 0,
+    });
+    expect(withExtra.totals.subtotal).toBe(52000);
+
+    const data = await createPlanSubscription({
+      slug: plan.slug,
+      contact: {
+        firstName: 'Cliente',
+        lastName: 'Semanal',
+        email: 'plan-semanal@example.com',
+        phone: '1123456789',
+      },
+      address: {
+        street: 'Calle Test',
+        number: '123',
+        city: 'Caballito',
+        province: 'CABA',
+        postalCode: '1424',
+      },
+      frequencyWeeks: 1,
+      billingCycle: 'monthly',
+      variantKey: 'food',
+      preferredDeliveryDay: 'Lunes',
+      termsAccepted: true,
+      consentAccepted: true,
+      paymentMethod: 'transferencia',
+    });
+    expect(data.subscription.frequencyWeeks).toBe(1);
+    expect(data.subscription.billingPlan.monthlyAmount).toBe(40000);
+    expect(data.subscription.billingPlan.weeklyAmount).toBe(10000);
+    expect(data.subscription.nextDeliveryDate).toBeTruthy();
+  });
+
   test('cobra envío en planes de menos de $30.000', async () => {
     const { plan } = await createFixture();
     plan.price = 20000;
