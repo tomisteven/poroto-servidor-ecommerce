@@ -8,6 +8,7 @@ const planService = require('../services/subscriptionPlan.service');
 const subscriptionSettingsService = require('../services/subscriptionSettings.service');
 const customSubscriptionService = require('../services/customSubscription.service');
 const planSubscriptionService = require('../services/planSubscription.service');
+const storeChatService = require('../services/storeChat.service');
 const { getPublicSettings } = require('../services/settings.service');
 
 const home = asyncHandler(async (req, res) => {
@@ -177,6 +178,14 @@ const createSubscriptionPlan = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data });
 });
 
+const chat = asyncHandler(async (req, res) => {
+  const data = await storeChatService.answerStoreQuestion({
+    message: req.body.message,
+    history: req.body.history || [],
+  });
+  res.json({ success: true, data });
+});
+
 module.exports = {
   home,
   products,
@@ -206,4 +215,5 @@ module.exports = {
   subscriptionPlan,
   quoteSubscriptionPlan,
   createSubscriptionPlan,
+  chat,
 };

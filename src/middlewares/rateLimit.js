@@ -47,10 +47,22 @@ const uploadLimiter = rateLimit({
   message,
 });
 
+const chatLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    ...message,
+    message: 'Hiciste muchas consultas seguidas al asistente. Esperá unos minutos y volvé a probar.',
+  },
+});
+
 module.exports = {
   apiLimiter,
   loginLimiter,
   passwordResetLimiter,
   checkoutLimiter,
   uploadLimiter,
+  chatLimiter,
 };

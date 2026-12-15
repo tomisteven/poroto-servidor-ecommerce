@@ -73,7 +73,7 @@ exactamente con el origen del navegador (sin barra final).
 | `MP_WEBHOOK_URL` | URL pública del webhook (si queda vacía se arma con `SERVER_PUBLIC_URL`) |
 | `MP_PREAPPROVAL_BACK_URL` | Vuelta después del preapproval |
 | `MAIL_PROVIDER`, `RESEND_API_KEY` o `SMTP_*`, `MAIL_FROM` | Emails |
-| `OPENAI_API_KEY`, `OPENAI_MODEL` | SEO con IA |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | SEO/contenido con IA y asistente virtual del chat de la tienda |
 | `POS_SYNC_API_KEY` | Sincronización del POS |
 | `GOOGLE_MAPS_API_KEY` / `MAPBOX_ACCESS_TOKEN` | Mapas y distancias |
 
