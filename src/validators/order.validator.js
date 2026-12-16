@@ -9,10 +9,15 @@ const optionalNumber = z.preprocess(
   z.coerce.number().optional()
 );
 
+const customerEmailSchema = z.preprocess(
+  (value) => (value == null ? '' : String(value).trim().toLowerCase()),
+  z.union([z.literal(''), z.string().email('Ingresá un email válido')])
+);
+
 const customerSchema = z.object({
   firstName: z.string().trim().min(1, 'Ingresá tu nombre').max(80),
   lastName: z.string().trim().min(1, 'Ingresá tu apellido').max(80),
-  email: z.string().trim().toLowerCase().email('Ingresá un email válido'),
+  email: customerEmailSchema,
   phone: z.string().trim().min(6, 'Ingresá un teléfono').max(40),
   dni: optionalString(20),
 });

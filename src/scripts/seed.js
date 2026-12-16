@@ -61,6 +61,7 @@ async function seed() {
         legalName: '',
         cuit: '',
         email: 'hola@porotopetshop.com',
+        orderNotificationEmail: '',
         phone: '+54 11 6258-9131',
         whatsapp: '5491162589131',
         address: 'Av. Juan B. Justo 4394',
@@ -167,6 +168,31 @@ async function seed() {
           key: 'pickup_reminder',
           subject: 'Tu pedido te espera en el local',
           body: 'Podés retirar tu pedido {{orderNumber}} hasta el {{expiresAt}}.',
+          isActive: true,
+        },
+        {
+          key: 'admin_new_order',
+          subject: 'Nuevo pedido {{orderNumber}} por {{total}}',
+          body: `Nuevo pedido {{orderNumber}} por {{total}}.
+
+Cliente: {{customerName}}
+Teléfono: {{customerPhone}}
+Email: {{customerEmail}}
+
+Entrega: {{deliveryMethodText}}
+Dirección: {{deliveryAddress}}
+Pago: {{paymentMethodText}}
+Envío: {{shippingText}}
+
+Productos:
+{{itemsText}}
+
+Subtotal: {{subtotal}}
+Descuento: {{discount}}
+Total: {{total}}
+{{notesLine}}
+
+Revisalo en el panel: {{adminUrl}}`,
           isActive: true,
         },
       ],

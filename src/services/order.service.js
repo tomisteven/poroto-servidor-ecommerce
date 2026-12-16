@@ -10,16 +10,23 @@ const { isMercadoPagoConfigured, createPreference } = require('./payment.service
 const cloudinary = require('./cloudinary.service');
 const {
   sendOrderConfirmation,
+  sendNewOrderNotification,
   sendPaymentReceived,
   sendStatusChange,
 } = require('./email.service');
-const { PRODUCT_TYPES, ORDER_STATUS, PAYMENT_STATUS } = require('../config/constants');
+const {
+  PRODUCT_TYPES,
+  ORDER_STATUS,
+  PAYMENT_STATUS,
+  PAYMENT_METHODS,
+} = require('../config/constants');
 const { formatOptionLabel, parseWeightKg } = require('../utils/productOption');
 
 const PAYMENT_LABELS = {
   mercadopago: 'Mercado Pago',
   transferencia: 'Transferencia bancaria',
   efectivo: 'Efectivo al retirar',
+  whatsapp: 'WhatsApp',
 };
 
 function escapeRegex(value) {
@@ -47,7 +54,7 @@ async function generateOrderNumber() {
   throw new AppError('No pudimos generar el número de pedido.', 500, 'ORDER_NUMBER_ERROR');
 }
 
-function normalizeCustomer(input = {}) {
+function normalizeCustomer(input = {}, { requireEmail = true } = {}) {
   const customer = {
     firstName: String(input.firstName || '').trim().slice(0, 80),
     lastName: String(input.lastName || '').trim().slice(0, 80),
@@ -59,7 +66,10 @@ function normalizeCustomer(input = {}) {
   if (!customer.firstName || !customer.lastName) {
     throw new AppError('Ingresá nombre y apellido.', 422, 'CUSTOMER_NAME_REQUIRED');
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
+  if (customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
+    throw new AppError('Ingresá un email válido.', 422, 'CUSTOMER_EMAIL_INVALID');
+  }
+  if (!customer.email && requireEmail) {
     throw new AppError('Ingresá un email válido.', 422, 'CUSTOMER_EMAIL_INVALID');
   }
   if (!customer.phone) {
@@ -70,6 +80,8 @@ function normalizeCustomer(input = {}) {
 }
 
 function normalizeAddress(input = {}) {
+  const hasCoordinate = (value) =>
+    value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
   return {
     label: String(input.label || 'Casa').trim().slice(0, 40),
     recipient: String(input.recipient || '').trim().slice(0, 120),
@@ -81,8 +93,8 @@ function normalizeAddress(input = {}) {
     province: String(input.province || '').trim().slice(0, 100),
     postalCode: String(input.postalCode || '').trim().slice(0, 20),
     references: String(input.references || '').trim().slice(0, 300),
-    lat: Number.isFinite(Number(input.lat)) ? Number(input.lat) : null,
-    lng: Number.isFinite(Number(input.lng)) ? Number(input.lng) : null,
+    lat: hasCoordinate(input.lat) ? Number(input.lat) : null,
+    lng: hasCoordinate(input.lng) ? Number(input.lng) : null,
     isDefault: Boolean(input.isDefault),
   };
 }
@@ -439,7 +451,7 @@ function resolveExpiration(paymentMethod, settings) {
   if (paymentMethod === 'efectivo') {
     return new Date(now + (Number(settings?.payments?.cashReservationHours) || 24) * 60 * 60 * 1000);
   }
-  if (paymentMethod === 'transferencia') {
+  if (paymentMethod === 'transferencia' || paymentMethod === 'whatsapp') {
     return new Date(now + 48 * 60 * 60 * 1000);
   }
   return new Date(now + 60 * 60 * 1000);
@@ -447,23 +459,41 @@ function resolveExpiration(paymentMethod, settings) {
 
 async function createOrder(payload = {}, { user = null, siteUrl = '', notificationUrl = '' } = {}) {
   const settings = await SiteSettings.findOne({ key: 'site' }).lean();
-  const customer = normalizeCustomer(payload.customer);
+  const paymentMethod = PAYMENT_METHODS.includes(payload.paymentMethod)
+    ? payload.paymentMethod
+    : 'transferencia';
+  const isWhatsapp = paymentMethod === 'whatsapp';
+  const customer = normalizeCustomer(payload.customer, { requireEmail: !isWhatsapp });
   const lines = await resolveItems(payload.items, settings);
   const subtotal = roundMoney(lines.reduce((total, line) => total + line.item.subtotal, 0));
   const weightKg = lines.reduce((total, line) => total + line.weightKg, 0);
 
   const deliveryMethod = payload.deliveryMethod === 'pickup' ? 'pickup' : 'delivery';
   const address = normalizeAddress(payload.shipping || payload.address || {});
-  const shipping = await quoteShipping({
-    deliveryMethod,
-    ...address,
-    subtotal,
-    weightKg,
-  });
 
-  const paymentMethod = ['mercadopago', 'transferencia', 'efectivo'].includes(payload.paymentMethod)
-    ? payload.paymentMethod
-    : 'transferencia';
+  let shipping;
+  let shippingPending = false;
+  try {
+    shipping = await quoteShipping({
+      deliveryMethod,
+      ...address,
+      subtotal,
+      weightKg,
+    });
+  } catch (error) {
+    // En el checkout por WhatsApp el envío puede coordinarse a mano si la zona
+    // no se puede cotizar automáticamente; el pedido igual queda registrado.
+    if (!isWhatsapp || deliveryMethod !== 'delivery') throw error;
+    shippingPending = true;
+    shipping = {
+      deliveryMethod,
+      distanceKm: null,
+      cost: 0,
+      freeShippingApplied: false,
+      zoneLabel: 'A coordinar por WhatsApp',
+      estimatedDeliveryText: settings?.shipping?.estimatedDeliveryText || '',
+    };
+  }
 
   if (paymentMethod === 'mercadopago' && !isMercadoPagoConfigured()) {
     throw new AppError(
@@ -557,7 +587,16 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
     stockReserved: true,
     expiresAt: resolveExpiration(paymentMethod, settings),
     notes: String(payload.notes || '').trim().slice(0, 1000),
-    statusHistory: [{ status: 'pendiente_pago', note: 'Pedido creado desde la tienda.' }],
+    statusHistory: [
+      {
+        status: 'pendiente_pago',
+        note: isWhatsapp
+          ? shippingPending
+            ? 'Pedido creado desde el checkout por WhatsApp. Envío a coordinar.'
+            : 'Pedido creado desde el checkout por WhatsApp.'
+          : 'Pedido creado desde la tienda.',
+      },
+    ],
   });
 
   try {
@@ -584,7 +623,12 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
     }
   }
 
-  sendOrderConfirmation(order).catch(() => {});
+  // En Vercel las promesas sueltas pueden cancelarse al responder, por eso
+  // esperamos los avisos (con timeouts acotados en el transporte SMTP).
+  await Promise.allSettled([
+    sendOrderConfirmation(order),
+    sendNewOrderNotification(order, { settings, siteUrl }),
+  ]);
 
   return {
     order: order.toJSON(),
@@ -594,6 +638,15 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
 }
 
 function buildInstructions(order, settings, shipping) {
+  if (order.paymentMethod === 'whatsapp') {
+    return {
+      title: 'Pago por WhatsApp',
+      text: 'Coordiná el pago y la entrega por WhatsApp. El pedido queda confirmado cuando lo respondemos.',
+      amount: order.totals.total,
+      shippingText: shipping?.estimatedDeliveryText || '',
+    };
+  }
+
   if (order.paymentMethod === 'transferencia') {
     const bank = settings?.payments?.bank || {};
     return {

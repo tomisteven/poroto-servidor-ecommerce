@@ -10,9 +10,12 @@ async function getPublicSettings() {
 
   // Sólo se expone lo que el storefront necesita; las plantillas de email,
   // drafts y metadatos internos quedan fuera del endpoint público.
+  const publicBusiness = site?.business ? { ...site.business } : site?.business;
+  if (publicBusiness) delete publicBusiness.orderNotificationEmail;
+
   const publicSite = site
     ? {
-        business: site.business,
+        business: publicBusiness,
         shipping: site.shipping,
         payments: {
           ...site.payments,

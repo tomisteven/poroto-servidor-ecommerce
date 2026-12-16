@@ -19,6 +19,11 @@ process.env.CLOUDINARY_API_KEY = '';
 process.env.CLOUDINARY_API_SECRET = '';
 process.env.MERCADOPAGO_ACCESS_TOKEN = '';
 process.env.CRON_SECRET = 'e2e-cron-secret';
+process.env.MAIL_PROVIDER = 'resend';
+process.env.RESEND_API_KEY = '';
+process.env.SMTP_HOST = '';
+process.env.SMTP_USER = '';
+process.env.SMTP_PASS = '';
 
 const env = require('../../src/config/env');
 
@@ -370,5 +375,56 @@ describe('Sistema E2E', () => {
     const detail = await agent.get(`/api/admin/orders/${order.id}`);
     expect(detail.status).toBe(200);
     expect(detail.body.data.order.statusHistory.length).toBeGreaterThan(1);
+  });
+
+  test('registra un pedido por WhatsApp sin email y aparece en el admin', async () => {
+    const created = await request(app)
+      .post('/api/storefront/orders')
+      .send({
+        customer: {
+          firstName: 'Cliente',
+          lastName: 'WhatsApp',
+          email: '',
+          phone: '1198765432',
+        },
+        items: [{ productId: unitProduct.id, quantity: 1 }],
+        deliveryMethod: 'pickup',
+        paymentMethod: 'whatsapp',
+        notes: 'Pedido de prueba por WhatsApp',
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.data.order.paymentMethod).toBe('whatsapp');
+    expect(created.body.data.order.status).toBe('pendiente_pago');
+    expect(created.body.data.order.customer.email).toBe('');
+    expect(created.body.data.order.customer.phone).toBe('1198765432');
+    expect(created.body.data.order.expiresAt).toBeTruthy();
+
+    const agent = request.agent(app);
+    const login = await agent
+      .post('/api/auth/login')
+      .send({ email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+    expect(login.status).toBe(200);
+
+    const list = await agent.get('/api/admin/orders').query({ search: created.body.data.order.orderNumber });
+    expect(list.status).toBe(200);
+    expect(list.body.data.items).toHaveLength(1);
+    expect(list.body.data.items[0].paymentMethod).toBe('whatsapp');
+    expect(list.body.data.items[0].notes).toBe('Pedido de prueba por WhatsApp');
+
+    const missingEmail = await request(app)
+      .post('/api/storefront/orders')
+      .send({
+        customer: {
+          firstName: 'Cliente',
+          lastName: 'Transferencia',
+          email: '',
+          phone: '1198765432',
+        },
+        items: [{ productId: unitProduct.id, quantity: 1 }],
+        deliveryMethod: 'pickup',
+        paymentMethod: 'transferencia',
+      });
+    expect(missingEmail.status).toBe(422);
+    expect(missingEmail.body.code).toBe('CUSTOMER_EMAIL_INVALID');
   });
 });

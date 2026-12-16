@@ -32,7 +32,7 @@ function wrapHtml(body, business) {
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;background:#f8fafc;font-family:Arial,Helvetica,sans-serif;color:#1f2937">
   <div style="max-width:600px;margin:0 auto;padding:24px">
-    <div style="background:${color};color:#1f2937;padding:20px 24px;border-radius:16px 16px 0 0">
+    <div style="background:${color};color:#ffffff;padding:20px 24px;border-radius:16px 16px 0 0">
       <strong style="font-size:20px">${name}</strong>
     </div>
     <div style="background:#fff;padding:24px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 16px 16px;line-height:1.6">
@@ -74,6 +74,9 @@ async function sendWithSmtp({ to, subject, html, text }) {
     port: env.SMTP_PORT,
     secure: env.SMTP_SECURE,
     auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
   });
 
   return transporter.sendMail({
@@ -149,6 +152,128 @@ async function sendOrderConfirmation(order) {
     variables,
     fallbackSubject: `Recibimos tu pedido ${order.orderNumber}`,
     fallbackBody: `Hola ${variables.customerName}, recibimos tu pedido por ${variables.total}. Te avisamos cuando esté listo.`,
+  });
+}
+
+const ORDER_PAYMENT_LABELS = {
+  mercadopago: 'Mercado Pago',
+  transferencia: 'Transferencia bancaria',
+  efectivo: 'Efectivo al retirar',
+  whatsapp: 'A coordinar por WhatsApp',
+};
+
+const ADMIN_NEW_ORDER_FALLBACK_SUBJECT = 'Nuevo pedido {{orderNumber}} por {{total}}';
+const ADMIN_NEW_ORDER_FALLBACK_BODY = `Nuevo pedido {{orderNumber}} por {{total}}.
+
+Cliente: {{customerName}}
+Teléfono: {{customerPhone}}
+Email: {{customerEmail}}
+
+Entrega: {{deliveryMethodText}}
+Dirección: {{deliveryAddress}}
+Pago: {{paymentMethodText}}
+Envío: {{shippingText}}
+
+Productos:
+{{itemsText}}
+
+Subtotal: {{subtotal}}
+Descuento: {{discount}}
+Total: {{total}}
+{{notesLine}}
+
+Revisalo en el panel: {{adminUrl}}`;
+
+function resolveOrderNotificationRecipient(settings) {
+  const candidates = [
+    settings?.business?.orderNotificationEmail,
+    env.SMTP_USER,
+    settings?.business?.email,
+    env.ADMIN_EMAIL,
+  ];
+  for (const candidate of candidates) {
+    const value = String(candidate || '').trim();
+    if (value) return value;
+  }
+  return '';
+}
+
+function formatKg(value) {
+  return Number(value || 0).toLocaleString('es-AR', { maximumFractionDigits: 3 });
+}
+
+function buildNewOrderNotification(order, settings, siteUrl = '') {
+  const baseUrl = String(siteUrl || (env.CLIENT_URL || '').split(',')[0] || '')
+    .trim()
+    .replace(/\/$/, '');
+  const customerName = `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim();
+  const address = order.shipping?.address || {};
+  const addressParts = [
+    [address.street, address.number].filter(Boolean).join(' '),
+    address.floor,
+    address.city,
+    address.province,
+    address.postalCode ? `CP ${address.postalCode}` : '',
+  ].filter(Boolean);
+  const addressLine = addressParts.join(', ') || 'A coordinar';
+  const shippingCost = Number(order.shipping?.cost) || 0;
+  const shippingText =
+    order.deliveryMethod === 'pickup'
+      ? 'Retiro en el local (sin costo)'
+      : order.shipping?.freeShippingApplied
+        ? 'Sin costo'
+        : shippingCost > 0
+          ? formatMoney(shippingCost)
+          : 'A coordinar por WhatsApp';
+  const itemsText = (order.items || [])
+    .map((item) => {
+      const detail =
+        item.type === 'bulk'
+          ? `${formatKg(item.kg)} kg de ${item.name}`
+          : `${item.quantity} x ${item.name}`;
+      return `• ${detail} — ${formatMoney(item.subtotal)}`;
+    })
+    .join('\n');
+  const variables = {
+    orderNumber: order.orderNumber || '',
+    createdAt: order.createdAt ? new Date(order.createdAt).toLocaleString('es-AR') : '',
+    customerName: customerName || 'Sin nombre',
+    customerPhone: order.customer?.phone || 'No informado',
+    customerEmail: order.customer?.email || 'No informado',
+    deliveryMethodText:
+      order.deliveryMethod === 'pickup' ? 'Retiro en el local' : 'Envío a domicilio',
+    deliveryAddress: order.deliveryMethod === 'pickup' ? 'Retiro en el local' : addressLine,
+    paymentMethodText:
+      ORDER_PAYMENT_LABELS[order.paymentMethod] || order.paymentMethod || 'No informado',
+    shippingText,
+    itemsText,
+    subtotal: formatMoney(order.totals?.subtotal),
+    discount: formatMoney(order.totals?.discount),
+    total: formatMoney(order.totals?.total),
+    notesLine: order.notes ? `Notas del cliente: ${order.notes}` : '',
+    adminUrl: baseUrl ? `${baseUrl}/admin/pedidos` : '',
+  };
+
+  return {
+    to: resolveOrderNotificationRecipient(settings),
+    variables,
+  };
+}
+
+async function sendNewOrderNotification(order, { settings = null, siteUrl = '' } = {}) {
+  const settingsData = settings || (await SiteSettings.findOne({ key: 'site' }).lean());
+  const { to, variables } = buildNewOrderNotification(order, settingsData, siteUrl);
+  if (!to) {
+    console.log(`[mail] aviso de nuevo pedido sin destinatario: ${order.orderNumber}`);
+    return { sent: false, reason: 'NO_RECIPIENT' };
+  }
+
+  return sendTemplateEmail({
+    key: 'admin_new_order',
+    to,
+    variables,
+    fallbackSubject: ADMIN_NEW_ORDER_FALLBACK_SUBJECT,
+    fallbackBody: ADMIN_NEW_ORDER_FALLBACK_BODY,
   });
 }
 
@@ -230,11 +355,16 @@ module.exports = {
   sendMail,
   sendTemplateEmail,
   sendOrderConfirmation,
+  sendNewOrderNotification,
   sendPaymentReceived,
   sendStatusChange,
   sendPasswordReset,
   sendContactMessage,
   sendNewsletterWelcome,
+  buildNewOrderNotification,
+  resolveOrderNotificationRecipient,
   renderString,
   formatMoney,
+  ADMIN_NEW_ORDER_FALLBACK_SUBJECT,
+  ADMIN_NEW_ORDER_FALLBACK_BODY,
 };

@@ -7,6 +7,7 @@ const businessSchema = new mongoose.Schema(
     legalName: { type: String, trim: true, default: '' },
     cuit: { type: String, trim: true, default: '' },
     email: { type: String, trim: true, default: '' },
+    orderNotificationEmail: { type: String, trim: true, default: '' },
     phone: { type: String, trim: true, default: '' },
     whatsapp: { type: String, trim: true, default: '' },
     address: { type: String, trim: true, default: '' },

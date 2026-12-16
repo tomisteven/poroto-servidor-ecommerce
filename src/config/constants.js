@@ -29,7 +29,7 @@ const ORDER_STATUS = Object.freeze([
   'reembolsado',
 ]);
 
-const PAYMENT_METHODS = Object.freeze(['mercadopago', 'transferencia', 'efectivo']);
+const PAYMENT_METHODS = Object.freeze(['mercadopago', 'transferencia', 'efectivo', 'whatsapp']);
 const PAYMENT_STATUS = Object.freeze(['pendiente', 'aprobado', 'rechazado', 'reembolsado']);
 const DELIVERY_METHODS = Object.freeze(['pickup', 'delivery']);
 
