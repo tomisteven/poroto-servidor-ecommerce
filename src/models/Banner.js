@@ -28,7 +28,15 @@ const bannerSchema = new mongoose.Schema(
     // Plantilla visual fija para la portada principal.
     template: {
       type: String,
-      enum: ['onda', 'bloques', 'editorial', 'impacto'],
+      enum: [
+        'onda',
+        'bloques',
+        'editorial',
+        'impacto',
+        'animal-onda',
+        'animal-circulo',
+        'animal-escenario',
+      ],
       default: 'onda',
       index: true,
     },

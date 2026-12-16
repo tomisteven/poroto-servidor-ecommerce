@@ -544,6 +544,9 @@ Revisala en el panel: {{adminUrl}}`,
     { name: 'Portada 2 · Bloques', template: 'bloques', order: 2, isActive: false },
     { name: 'Portada 3 · Editorial', template: 'editorial', order: 3, isActive: false },
     { name: 'Portada 4 · Impacto naranja', template: 'impacto', order: 4, isActive: false },
+    { name: 'Portada 5 · Onda animal', template: 'animal-onda', order: 5, isActive: false },
+    { name: 'Portada 6 · Círculo pop', template: 'animal-circulo', order: 6, isActive: false },
+    { name: 'Portada 7 · Escenario', template: 'animal-escenario', order: 7, isActive: false },
   ];
   for (const template of heroTemplates) {
     await ensure(

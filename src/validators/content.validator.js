@@ -71,7 +71,18 @@ const bannerHighlightSchema = z.object({
 const bannerSchema = z.object({
   name: z.string().trim().min(2, 'Ingresá un nombre').max(120),
   position: z.enum(BANNER_POSITIONS),
-  template: z.enum(['onda', 'bloques', 'editorial', 'impacto']).optional().default('onda'),
+  template: z
+    .enum([
+      'onda',
+      'bloques',
+      'editorial',
+      'impacto',
+      'animal-onda',
+      'animal-circulo',
+      'animal-escenario',
+    ])
+    .optional()
+    .default('onda'),
   title: optionalString(180),
   titleHighlight: optionalString(180),
   subtitle: optionalString(240),

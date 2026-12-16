@@ -36,6 +36,14 @@ describe('validador de banners', () => {
     expect(result.data.highlights).toEqual([]);
   });
 
+  test('acepta las plantillas para PNG sin fondo', () => {
+    for (const template of ['animal-onda', 'animal-circulo', 'animal-escenario']) {
+      const result = bannerSchema.safeParse(baseBanner({ template }));
+      expect(result.success).toBe(true);
+      expect(result.data.template).toBe(template);
+    }
+  });
+
   test('rechaza una plantilla inexistente', () => {
     const result = bannerSchema.safeParse(baseBanner({ template: 'inventada' }));
     expect(result.success).toBe(false);
