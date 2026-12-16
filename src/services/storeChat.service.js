@@ -648,7 +648,7 @@ async function buildStoreContext({ query = '', now = new Date() } = {}) {
       '- Preguntas frecuentes de suscripciones: ¿Cómo funciona la suscripción mensual? Te llega 1 BOX por semana, es decir, 4 entregas al mes; el precio es mensual y las cantidades de cada plan son por semana. ¿Qué incluye cada plan? Cada plan detalla sus cantidades por semana; por ejemplo, Piedras Premium incluye 3 kg de piedritas por semana (12 kg al mes), 1 kg de maderitas por semana y 1 juguete por semana. ¿Puedo elegir otra frecuencia? En el BOX a medida sí: todas las semanas o cada 1, 2, 4, 6 u 8 semanas, con las cantidades de cada BOX. ¿Cómo pago? El precio mensual se reparte entre las entregas y el medio de pago se coordina por WhatsApp. ¿Puedo pausar o cancelar? Sí, con el límite de horas indicado antes del armado. ¿Reemplaza al veterinario? No; reponemos productos y no hacemos diagnósticos ni indicaciones clínicas.'
     );
   }
-  sections.push(`## Suscripciones (Club Suscripciones Poroto)\n${subscriptionLines.filter(Boolean).join('\n')}`);
+  sections.push(`## Suscripciones (Suscripción al Club Poroto)\n${subscriptionLines.filter(Boolean).join('\n')}`);
 
   const pagesWithContent = pages
     .map((page) => ({

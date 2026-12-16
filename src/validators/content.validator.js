@@ -63,12 +63,21 @@ const seoSchema = z
   .optional()
   .default({});
 
+const bannerHighlightSchema = z.object({
+  title: optionalString(80),
+  text: optionalString(160),
+});
+
 const bannerSchema = z.object({
   name: z.string().trim().min(2, 'Ingresá un nombre').max(120),
   position: z.enum(BANNER_POSITIONS),
+  template: z.enum(['onda', 'bloques', 'editorial', 'impacto']).optional().default('onda'),
   title: optionalString(180),
+  titleHighlight: optionalString(180),
   subtitle: optionalString(240),
   text: optionalString(1000),
+  badgeText: optionalString(80),
+  highlights: z.array(bannerHighlightSchema).max(3).optional().default([]),
   imageDesktop: imageSchema,
   imageMobile: imageSchema,
   videoDesktop: videoSchema,

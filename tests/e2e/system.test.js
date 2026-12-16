@@ -124,6 +124,16 @@ describe('Sistema E2E', () => {
     expect(subscriptions.status).toBe(200);
     expect(subscriptions.body.data.plans.length).toBeGreaterThan(0);
 
+    const hero = await request(app).get('/api/storefront/banners').query({ position: 'hero' });
+    expect(hero.status).toBe(200);
+    expect(hero.body.data.items).toHaveLength(1);
+    expect(hero.body.data.items[0].template).toBe('onda');
+    expect(hero.body.data.items[0].titleHighlight).toBeTruthy();
+    expect(hero.body.data.items[0].highlights.length).toBe(3);
+    expect(
+      (home.body.data.sections || []).some((section) => section.type === 'faqs')
+    ).toBe(false);
+
     const categories = await request(app).get('/api/storefront/categories');
     expect(categories.status).toBe(200);
     expect(categories.body.data.items.length).toBeGreaterThan(0);

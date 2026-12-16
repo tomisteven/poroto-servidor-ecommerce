@@ -71,15 +71,39 @@ async function getBanner(id) {
 
 async function prepareBanner(data, existing = null) {
   const prepared = { ...data };
+  prepared.template = data.template || existing?.template || 'onda';
+  prepared.highlights = Array.isArray(data.highlights)
+    ? data.highlights.slice(0, 3).map((item) => ({
+        title: String(item?.title || '').trim(),
+        text: String(item?.text || '').trim(),
+      }))
+    : [];
   prepared.imageDesktop = data.imageDesktop ? await resolveImage(data.imageDesktop) : null;
   prepared.imageMobile = data.imageMobile ? await resolveImage(data.imageMobile) : null;
   if (existing && !data.imageDesktop) prepared.imageDesktop = null;
   if (existing && !data.imageMobile) prepared.imageMobile = null;
+  if (prepared.position === 'hero') {
+    // Las plantillas de portada son estáticas: usan una única foto y textos.
+    prepared.imageMobile = null;
+    prepared.videoDesktop = null;
+    prepared.videoMobile = null;
+    prepared.titleEffect = 'none';
+    prepared.darkOverlay = false;
+  }
   return prepared;
+}
+
+async function ensureSingleActiveHero(banner) {
+  if (banner.position !== 'hero' || !banner.isActive) return;
+  await Banner.updateMany(
+    { _id: { $ne: banner._id }, position: 'hero', isActive: true },
+    { $set: { isActive: false } }
+  );
 }
 
 async function createBanner(data) {
   const banner = await Banner.create(await prepareBanner(data));
+  await ensureSingleActiveHero(banner);
   await revalidate(['content', 'home', 'banners'], ['/']);
   return banner.toJSON();
 }
@@ -89,6 +113,7 @@ async function updateBanner(id, data) {
   if (!banner) throw new AppError('El banner no existe.', 404, 'BANNER_NOT_FOUND');
   banner.set(await prepareBanner(data, banner));
   await banner.save();
+  await ensureSingleActiveHero(banner);
   await revalidate(['content', 'home', 'banners'], ['/']);
   return banner.toJSON();
 }

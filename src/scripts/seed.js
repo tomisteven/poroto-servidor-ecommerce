@@ -524,23 +524,37 @@ Revisala en el panel: {{adminUrl}}`,
   // -------------------------------------------------------------------------
   // Banners y constructor de home
   // -------------------------------------------------------------------------
-  await ensure(
-    Banner,
-    { name: 'Hero principal' },
-    {
-      name: 'Hero principal',
-      position: 'hero',
-      title: 'Alimento de calidad para tu mejor amigo',
-      subtitle: 'Comprá por kilo o en bolsa cerrada',
-      text: 'Asesoramiento personalizado y envíos en CABA y GBA.',
-      buttonText: 'Ver alimentos',
-      buttonColor: '#fcaf31',
-      link: '/alimento-balanceado',
-      order: 1,
-      rotationSeconds: 5,
-      isActive: true,
-    }
-  );
+  const heroTemplateBase = {
+    position: 'hero',
+    title: 'Alimento de calidad',
+    titleHighlight: 'para tu mejor amigo',
+    subtitle: 'TODO PARA TU MASCOTA',
+    text: 'Bolsas cerradas y fraccionadas por Kg.',
+    buttonText: 'Ver alimentos',
+    link: '/productos',
+    badgeText: 'CALIDAD POROTO',
+    highlights: [
+      { title: 'Envío gratis', text: 'En compras desde $200.000' },
+      { title: 'Retiro sin costo', text: 'En el local de Caballito' },
+      { title: 'Compra protegida', text: 'Coordinamos pago y entrega' },
+    ],
+  };
+  const heroTemplates = [
+    { name: 'Portada 1 · Onda suave', template: 'onda', order: 1, isActive: true },
+    { name: 'Portada 2 · Bloques', template: 'bloques', order: 2, isActive: false },
+    { name: 'Portada 3 · Editorial', template: 'editorial', order: 3, isActive: false },
+    { name: 'Portada 4 · Impacto naranja', template: 'impacto', order: 4, isActive: false },
+  ];
+  for (const template of heroTemplates) {
+    await ensure(
+      Banner,
+      { name: template.name },
+      {
+        ...heroTemplateBase,
+        ...template,
+      }
+    );
+  }
 
   await ensure(
     Banner,
@@ -637,7 +651,7 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Marquee de beneficios',
       type: 'marquee',
-      order: 11,
+      order: 10,
       content: {
         items: [
           'Envío a domicilio',
@@ -652,15 +666,9 @@ Revisala en el panel: {{adminUrl}}`,
       },
     },
     {
-      name: 'Preguntas frecuentes',
-      type: 'faqs',
-      order: 10,
-      content: { title: 'Preguntas frecuentes', limit: 6 },
-    },
-    {
       name: 'Mapa y local',
       type: 'map',
-      order: 12,
+      order: 11,
       content: { title: 'Visitanos', showHours: true },
     },
   ];
@@ -1125,6 +1133,7 @@ Revisala en el panel: {{adminUrl}}`,
         },
         { label: 'Blog', url: '/blog', order: 5 },
         { label: 'Contacto', url: '/contacto', order: 6 },
+        { label: 'Ayuda', url: '/preguntas-frecuentes', order: 7 },
       ],
     }
   );

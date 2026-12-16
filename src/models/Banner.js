@@ -13,13 +13,31 @@ const bannerVideoSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const bannerHighlightSchema = new mongoose.Schema(
+  {
+    title: { type: String, trim: true, maxlength: 80, default: '' },
+    text: { type: String, trim: true, maxlength: 160, default: '' },
+  },
+  { _id: false }
+);
+
 const bannerSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },
     position: { type: String, enum: BANNER_POSITIONS, required: true, index: true },
+    // Plantilla visual fija para la portada principal.
+    template: {
+      type: String,
+      enum: ['onda', 'bloques', 'editorial', 'impacto'],
+      default: 'onda',
+      index: true,
+    },
     title: { type: String, trim: true, default: '' },
+    titleHighlight: { type: String, trim: true, default: '' },
     subtitle: { type: String, trim: true, default: '' },
     text: { type: String, trim: true, default: '' },
+    badgeText: { type: String, trim: true, maxlength: 80, default: '' },
+    highlights: { type: [bannerHighlightSchema], default: [] },
     imageDesktop: { type: imageSchema, default: undefined },
     imageMobile: { type: imageSchema, default: undefined },
     videoDesktop: { type: bannerVideoSchema, default: undefined },
