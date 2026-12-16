@@ -578,16 +578,6 @@ Revisala en el panel: {{adminUrl}}`,
       },
     },
     {
-      name: 'Texto animado',
-      type: 'kineticText',
-      order: 7,
-      content: {
-        eyebrow: 'Cuidado que se nota',
-        title: 'Todo lo que necesita, cuando lo necesita.',
-        text: 'Alimento, arena y snacks seleccionados para que tu mascota viva mejor.',
-      },
-    },
-    {
       name: 'Categorías destacadas',
       type: 'featuredCategories',
       order: 6,
@@ -599,7 +589,7 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Marcas',
       type: 'brands',
-      order: 2,
+      order: 3,
       content: {
         title: 'Marcas que trabajamos',
         text: 'Conocé las marcas que elegimos para tu mascota.',
@@ -608,13 +598,13 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Productos destacados',
       type: 'featuredProducts',
-      order: 3,
+      order: 4,
       content: { title: 'Destacados', limit: 8 },
     },
     {
       name: 'Promos y beneficios',
       type: 'midBanner',
-      order: 4,
+      order: 2,
       content: {
         title: 'Más fácil, más rico, más Poroto',
         eyebrow: 'Comprá como te gusta',
@@ -625,21 +615,21 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Ofertas',
       type: 'offers',
-      order: 8,
+      order: 7,
       content: { title: 'Ofertas de la semana', limit: 8 },
     },
     {
       name: 'Novedades',
       type: 'newProducts',
-      order: 10,
+      order: 9,
       content: { title: 'Novedades', limit: 8 },
     },
     {
-      name: 'Suscripciones',
+      name: 'Suscripción al Club Poroto',
       type: 'subscriptionPlans',
-      order: 9,
+      order: 8,
       content: {
-        title: 'Programa de suscripciones',
+        title: 'Suscripción al Club Poroto',
         text: 'Un BOX por semana en tu puerta: 4 entregas al mes con precio mensual.',
         limit: 4,
       },
@@ -647,14 +637,14 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Marquee de beneficios',
       type: 'marquee',
-      order: 12,
+      order: 11,
       content: {
         items: [
           'Envío a domicilio',
           'Retiro en local',
           'Alimento por kilo',
           'Asesoramiento personalizado',
-          'Suscripciones con descuento',
+          'Suscripción al Club Poroto',
         ],
         speed: 28,
         direction: 'left',
@@ -664,13 +654,13 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Preguntas frecuentes',
       type: 'faqs',
-      order: 11,
+      order: 10,
       content: { title: 'Preguntas frecuentes', limit: 6 },
     },
     {
       name: 'Mapa y local',
       type: 'map',
-      order: 13,
+      order: 12,
       content: { title: 'Visitanos', showHours: true },
     },
   ];
@@ -1067,42 +1057,42 @@ Revisala en el panel: {{adminUrl}}`,
       question: '¿Cómo funciona la suscripción mensual?',
       answer:
         'La suscripción mensual se entrega una vez por semana: recibís 1 BOX por semana, es decir, 4 entregas al mes. El precio del plan es mensual y las cantidades indicadas en cada plan son por semana.',
-      category: 'Suscripciones',
+      category: 'Suscripción al Club Poroto',
       order: 5,
     },
     {
       question: '¿Qué incluye cada plan de suscripción?',
       answer:
         'Cada plan detalla sus cantidades por semana. Por ejemplo, Piedras Premium incluye 3 kg de piedras sanitarias por semana (12 kg al mes), 1 kg de maderitas por semana y 1 juguete por semana. En los combos con comida, la comida también se indica por semana.',
-      category: 'Suscripciones',
+      category: 'Suscripción al Club Poroto',
       order: 6,
     },
     {
       question: '¿Puedo elegir otra frecuencia de entrega?',
       answer:
         'Sí. En el BOX a medida elegís la frecuencia: todas las semanas o cada 1, 2, 4, 6 u 8 semanas. Las cantidades que armás son las de cada BOX y tenés 25% de descuento en cada entrega.',
-      category: 'Suscripciones',
+      category: 'Suscripción al Club Poroto',
       order: 7,
     },
     {
       question: '¿Cuánto sale el envío de una suscripción?',
       answer:
         'En suscripciones el envío es gratis en planes de $30.000 por mes o más. En el resto sale $1.500 por zona.',
-      category: 'Suscripciones',
+      category: 'Suscripción al Club Poroto',
       order: 8,
     },
     {
       question: '¿Puedo pausar o cancelar mi suscripción?',
       answer:
         'Sí. Podés pausar, saltear una entrega, cambiar el día o cancelar sin penalidad hasta 48 horas antes del armado de cada entrega.',
-      category: 'Suscripciones',
+      category: 'Suscripción al Club Poroto',
       order: 9,
     },
     {
       question: '¿La suscripción reemplaza al veterinario?',
       answer:
         'No. Reponemos los productos que ya usa tu mascota; no hacemos diagnósticos ni indicaciones clínicas.',
-      category: 'Suscripciones',
+      category: 'Suscripción al Club Poroto',
       order: 10,
     },
   ];
