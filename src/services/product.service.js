@@ -113,6 +113,27 @@ function buildFilter(query = {}) {
     });
   }
 
+  if (query.content && ['missing-image', 'missing-description', 'missing-both', 'missing-any'].includes(query.content)) {
+    const missingImage = { 'images.0': { $exists: false } };
+    const missingDescription = {
+      $expr: {
+        $or: [
+          { $eq: [{ $trim: { input: { $ifNull: ['$description', ''] } } }, ''] },
+          { $eq: [{ $trim: { input: { $ifNull: ['$shortDescription', ''] } } }, ''] },
+        ],
+      },
+    };
+
+    if (query.content === 'missing-image') conditions.push(missingImage);
+    if (query.content === 'missing-description') conditions.push(missingDescription);
+    if (query.content === 'missing-both') {
+      conditions.push({ $and: [missingImage, missingDescription] });
+    }
+    if (query.content === 'missing-any') {
+      conditions.push({ $or: [missingImage, missingDescription] });
+    }
+  }
+
   if (conditions.length > 0) filter.$and = conditions;
 
   return filter;
@@ -522,6 +543,40 @@ async function getCatalogSummary() {
               ],
             },
           },
+          missingImage: {
+            $sum: {
+              $cond: [{ $eq: [{ $size: { $ifNull: ['$images', []] } }, 0] }, 1, 0],
+            },
+          },
+          missingDescription: {
+            $sum: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: [{ $trim: { input: { $ifNull: ['$description', ''] } } }, ''] },
+                    { $eq: [{ $trim: { input: { $ifNull: ['$shortDescription', ''] } } }, ''] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          missingContent: {
+            $sum: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: [{ $size: { $ifNull: ['$images', []] } }, 0] },
+                    { $eq: [{ $trim: { input: { $ifNull: ['$description', ''] } } }, ''] },
+                    { $eq: [{ $trim: { input: { $ifNull: ['$shortDescription', ''] } } }, ''] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
         },
       },
     ]),
@@ -542,6 +597,9 @@ async function getCatalogSummary() {
       lowStock: counts.lowStock || 0,
       outOfStock: counts.outOfStock || 0,
       featured: counts.featured || 0,
+      missingImage: counts.missingImage || 0,
+      missingDescription: counts.missingDescription || 0,
+      missingContent: counts.missingContent || 0,
     },
     categories: totalCategories,
     brands: totalBrands,
