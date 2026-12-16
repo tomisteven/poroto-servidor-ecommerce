@@ -77,7 +77,7 @@ async function seed() {
         socials: {
           instagram: 'https://instagram.com/porotopetshop',
           facebook: '',
-          tiktok: '',
+          tiktok: 'https://www.tiktok.com/@poroto.petshop',
           youtube: '',
         },
       },
