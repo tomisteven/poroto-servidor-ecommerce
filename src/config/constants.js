@@ -45,6 +45,7 @@ const BANNER_POSITIONS = Object.freeze([
 const HOME_SECTION_TYPES = Object.freeze([
   'hero',
   'benefits',
+  'howToBuy',
   'featuredCategories',
   'featuredProducts',
   'offers',
