@@ -1,4 +1,8 @@
-const { geocodeAddress, calculateCost } = require('../src/services/shipping.service');
+const {
+  geocodeAddress,
+  calculateCost,
+  mapNominatimResult,
+} = require('../src/services/shipping.service');
 
 describe('shipping', () => {
   afterEach(() => {
@@ -35,6 +39,36 @@ describe('shipping', () => {
     });
     expect(queries).toHaveLength(2);
     expect(queries[1]).toBe('Av. Juan B. Justo 4394, CABA, 1405');
+  });
+
+  test('normaliza sugerencias de direcciones de Nominatim', () => {
+    const item = mapNominatimResult({
+      lat: '-34.618',
+      lon: '-58.443',
+      display_name: 'Avenida Rivadavia 1234, Caballito, Buenos Aires',
+      address: {
+        road: 'Avenida Rivadavia',
+        house_number: '1234',
+        suburb: 'Caballito',
+        city: 'Buenos Aires',
+        state: 'Ciudad Autónoma de Buenos Aires',
+        postcode: '1405',
+      },
+    });
+
+    expect(item).toEqual({
+      lat: -34.618,
+      lng: -58.443,
+      street: 'Avenida Rivadavia',
+      number: '1234',
+      city: 'Buenos Aires',
+      province: 'Ciudad Autónoma de Buenos Aires',
+      postalCode: '1405',
+      displayName: 'Avenida Rivadavia 1234, Caballito, Buenos Aires',
+      label: 'Avenida Rivadavia 1234',
+    });
+    expect(mapNominatimResult(null)).toBeNull();
+    expect(mapNominatimResult({ lat: 'x', lon: 'y' })).toBeNull();
   });
 
   test('calcula envío gratis dentro del radio y cobra por distancia fuera del radio', () => {

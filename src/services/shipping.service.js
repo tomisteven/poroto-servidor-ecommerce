@@ -93,6 +93,127 @@ function pickAddressPart(address, keys) {
   return '';
 }
 
+function mapNominatimResult(result) {
+  if (!result) return null;
+  const lat = Number(result.lat);
+  const lng = Number(result.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  const address = result.address || {};
+  const street = pickAddressPart(address, [
+    'road',
+    'pedestrian',
+    'footway',
+    'path',
+    'residential',
+    'cycleway',
+  ]);
+  const number = address.house_number || '';
+  const city = pickAddressPart(address, [
+    'city',
+    'town',
+    'village',
+    'municipality',
+    'county',
+    'suburb',
+    'neighbourhood',
+  ]);
+  const province = pickAddressPart(address, ['state', 'region', 'state_district']);
+  const displayName =
+    result.display_name ||
+    [street, number, city, province, address.postcode].filter(Boolean).join(', ');
+  if (!displayName) return null;
+
+  return {
+    lat,
+    lng,
+    street,
+    number,
+    city,
+    province,
+    postalCode: address.postcode || '',
+    displayName,
+    label: [street, number].filter(Boolean).join(' ') || displayName,
+  };
+}
+
+const addressSearchCache = new Map();
+const ADDRESS_SEARCH_TTL_MS = 5 * 60 * 1000;
+let nominatimChain = Promise.resolve();
+let lastNominatimAt = 0;
+
+function throttleNominatim(task) {
+  const run = nominatimChain.then(async () => {
+    const wait = Math.max(0, 1000 - (Date.now() - lastNominatimAt));
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    lastNominatimAt = Date.now();
+    return task();
+  });
+  nominatimChain = run.catch(() => {});
+  return run;
+}
+
+async function searchAddresses(rawQuery) {
+  const query = String(rawQuery || '').trim().slice(0, 160);
+  if (query.length < 3) return [];
+
+  const cacheKey = query.toLowerCase();
+  const cached = addressSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < ADDRESS_SEARCH_TTL_MS) {
+    return cached.items;
+  }
+
+  const config = await getShippingConfig();
+  const originLat = Number(config.originLat) || -34.6037;
+  const originLng = Number(config.originLng) || -58.3816;
+
+  const url = new URL('https://nominatim.openstreetmap.org/search');
+  url.searchParams.set('format', 'jsonv2');
+  url.searchParams.set('addressdetails', '1');
+  url.searchParams.set('limit', '6');
+  url.searchParams.set('countrycodes', 'ar');
+  url.searchParams.set('accept-language', 'es');
+  url.searchParams.set(
+    'viewbox',
+    `${originLng - 0.35},${originLat + 0.3},${originLng + 0.35},${originLat - 0.3}`
+  );
+  url.searchParams.set('bounded', '1');
+  url.searchParams.set('q', /argentina/i.test(query) ? query : `${query}, Argentina`);
+
+  try {
+    const items = await throttleNominatim(async () => {
+      const response = await fetch(url, {
+        headers: { 'User-Agent': env.NOMINATIM_USER_AGENT, Accept: 'application/json' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) return [];
+      const results = await response.json();
+      const mapped = (Array.isArray(results) ? results : [])
+        .map(mapNominatimResult)
+        .filter(Boolean);
+      const seen = new Set();
+      const unique = [];
+      for (const item of mapped) {
+        const key = `${item.displayName}|${item.lat}|${item.lng}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push(item);
+        if (unique.length >= 5) break;
+      }
+      return unique;
+    });
+
+    addressSearchCache.set(cacheKey, { at: Date.now(), items });
+    if (addressSearchCache.size > 150) {
+      const oldestKey = addressSearchCache.keys().next().value;
+      addressSearchCache.delete(oldestKey);
+    }
+    return items;
+  } catch (error) {
+    return [];
+  }
+}
+
 async function reverseGeocode(input = {}) {
   const lat = Number(input.lat);
   const lng = Number(input.lng);
@@ -302,6 +423,8 @@ async function quoteShipping(input = {}) {
 module.exports = {
   quoteShipping,
   reverseGeocode,
+  searchAddresses,
+  mapNominatimResult,
   getShippingConfig,
   geocodeAddress,
   haversineKm,

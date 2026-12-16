@@ -271,6 +271,8 @@ const customAddressSchema = z.object({
   province: z.string().trim().min(2, 'Ingresá la provincia').max(120),
   postalCode: z.string().trim().min(2, 'Ingresá el código postal').max(20),
   references: optionalString(300),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
 });
 
 const customSubscriptionSchema = z.object({

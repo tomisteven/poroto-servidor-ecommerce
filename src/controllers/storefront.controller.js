@@ -82,6 +82,13 @@ const reverseGeocode = asyncHandler(async (req, res) => {
   });
 });
 
+const addressSearch = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: { items: await shippingService.searchAddresses(req.query.q) },
+  });
+});
+
 const validateCoupon = asyncHandler(async (req, res) => {
   const coupon = await couponService.validateCoupon({
     ...req.body,
@@ -204,6 +211,7 @@ module.exports = {
   redirects,
   shippingQuote,
   reverseGeocode,
+  addressSearch,
   validateCoupon,
   contact,
   newsletter,

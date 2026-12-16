@@ -60,6 +60,7 @@ router.post(
 );
 
 router.get('/shipping/reverse-geocode', storefrontController.reverseGeocode);
+router.get('/shipping/address-search', storefrontController.addressSearch);
 router.post('/chat', chatLimiter, validate(chatSchema), storefrontController.chat);
 router.post('/shipping/quote', validate(shippingQuoteSchema), storefrontController.shippingQuote);
 router.post('/coupons/validate', validate(couponValidateSchema), storefrontController.validateCoupon);
