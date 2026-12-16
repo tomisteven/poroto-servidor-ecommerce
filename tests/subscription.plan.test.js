@@ -1,4 +1,9 @@
 process.env.NODE_ENV = 'test';
+process.env.MAIL_PROVIDER = 'resend';
+process.env.RESEND_API_KEY = '';
+process.env.SMTP_HOST = '';
+process.env.SMTP_USER = '';
+process.env.SMTP_PASS = '';
 
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');

@@ -8,6 +8,7 @@ const { nextPreferredDeliveryDate } = require('./subscriptionDelivery.service');
 const { notifySubscriptionEvent } = require('./subscriptionNotification.service');
 const { revalidate } = require('./revalidate.service');
 const { buildSubscriptionWhatsApp } = require('./subscriptionWhatsApp.service');
+const { generateSubscriptionNumber } = require('../utils/subscriptionNumber');
 
 const WEEKS_PER_MONTH = 4;
 
@@ -203,7 +204,9 @@ async function createPlanSubscription({
     selectedChoices,
   };
 
+  const subscriptionNumber = await generateSubscriptionNumber();
   const subscription = await Subscription.create({
+    subscriptionNumber,
     user: user?._id || null,
     contact: normalizeContact(contact),
     plan: plan._id,
@@ -294,6 +297,7 @@ async function createPlanSubscription({
   return {
     subscription: {
       id: subscription._id.toString(),
+      subscriptionNumber: subscription.subscriptionNumber,
       status: subscription.status,
       planName: subscription.planName,
       frequencyWeeks: subscription.frequencyWeeks,

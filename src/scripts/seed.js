@@ -172,7 +172,7 @@ async function seed() {
         },
         {
           key: 'admin_new_order',
-          subject: 'Nuevo pedido {{orderNumber}} por {{total}}',
+          subject: 'NUEVO PEDIDO N° {{orderNumber}} — {{total}}',
           body: `Nuevo pedido {{orderNumber}} por {{total}}.
 
 Cliente: {{customerName}}
@@ -193,6 +193,30 @@ Total: {{total}}
 {{notesLine}}
 
 Revisalo en el panel: {{adminUrl}}`,
+          isActive: true,
+        },
+        {
+          key: 'admin_new_subscription',
+          subject: 'NUEVA SUSCRIPCIÓN N° {{subscriptionNumber}} — {{planName}}',
+          body: `Nueva suscripción {{subscriptionNumber}} — {{planName}}.
+
+Cliente: {{customerName}}
+Teléfono: {{customerPhone}}
+Email: {{customerEmail}}
+
+Plan: {{planName}}
+Frecuencia: {{frequencyText}}
+Pago: {{paymentMethodText}}
+Total estimado: {{total}}
+Próximo cobro: {{nextBillingDate}}
+Próxima entrega: {{nextDeliveryDate}}
+Dirección: {{deliveryAddress}}
+
+Productos de cada entrega:
+{{itemsText}}
+{{notesLine}}
+
+Revisala en el panel: {{adminUrl}}`,
           isActive: true,
         },
       ],

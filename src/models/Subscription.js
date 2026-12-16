@@ -73,6 +73,7 @@ const subscriptionBillingPlanSchema = new mongoose.Schema(
 
 const subscriptionSchema = new mongoose.Schema(
   {
+    subscriptionNumber: { type: String, trim: true, default: '', index: true },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

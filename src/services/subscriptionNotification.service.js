@@ -1,7 +1,11 @@
 const SubscriptionEvent = require('../models/SubscriptionEvent');
 const User = require('../models/User');
 const { getSubscriptionSettings } = require('./subscriptionSettings.service');
-const { sendTemplateEmail, formatMoney } = require('./email.service');
+const {
+  sendTemplateEmail,
+  sendNewSubscriptionNotification,
+  formatMoney,
+} = require('./email.service');
 
 const EMAIL_TYPES = new Set([
   'payment.upcoming',
@@ -199,6 +203,9 @@ async function notifySubscriptionEvent(
   });
 
   await sendOutboundWebhook(type, subscription, delivery, { message, data }, user);
+  if (type === 'subscription.created' && typeof sendNewSubscriptionNotification === 'function') {
+    await sendNewSubscriptionNotification(subscription).catch(() => {});
+  }
   if (email || EMAIL_TYPES.has(type)) {
     await sendSubscriptionEmail(type, subscription, delivery, { message, data }, user);
   }

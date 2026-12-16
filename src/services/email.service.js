@@ -1,5 +1,6 @@
 const env = require('../config/env');
 const SiteSettings = require('../models/SiteSettings');
+const { buildSubscriptionReference } = require('../utils/subscriptionNumber');
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -162,7 +163,7 @@ const ORDER_PAYMENT_LABELS = {
   whatsapp: 'A coordinar por WhatsApp',
 };
 
-const ADMIN_NEW_ORDER_FALLBACK_SUBJECT = 'Nuevo pedido {{orderNumber}} por {{total}}';
+const ADMIN_NEW_ORDER_FALLBACK_SUBJECT = 'NUEVO PEDIDO N° {{orderNumber}} — {{total}}';
 const ADMIN_NEW_ORDER_FALLBACK_BODY = `Nuevo pedido {{orderNumber}} por {{total}}.
 
 Cliente: {{customerName}}
@@ -277,6 +278,127 @@ async function sendNewOrderNotification(order, { settings = null, siteUrl = '' }
   });
 }
 
+const SUBSCRIPTION_PAYMENT_LABELS = {
+  mp_preapproval: 'Débito automático Mercado Pago',
+  payment_link: 'Link de pago por ciclo',
+  transferencia: 'Transferencia bancaria',
+};
+
+const ADMIN_NEW_SUBSCRIPTION_FALLBACK_SUBJECT =
+  'NUEVA SUSCRIPCIÓN N° {{subscriptionNumber}} — {{planName}}';
+const ADMIN_NEW_SUBSCRIPTION_FALLBACK_BODY = `Nueva suscripción {{subscriptionNumber}} — {{planName}}.
+
+Cliente: {{customerName}}
+Teléfono: {{customerPhone}}
+Email: {{customerEmail}}
+
+Plan: {{planName}}
+Frecuencia: {{frequencyText}}
+Pago: {{paymentMethodText}}
+Total estimado: {{total}}
+Próximo cobro: {{nextBillingDate}}
+Próxima entrega: {{nextDeliveryDate}}
+Dirección: {{deliveryAddress}}
+
+Productos de cada entrega:
+{{itemsText}}
+{{notesLine}}
+
+Revisala en el panel: {{adminUrl}}`;
+
+function formatDateAr(value, fallback = 'A coordinar') {
+  if (!value) return fallback;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleDateString('es-AR');
+}
+
+function buildNewSubscriptionNotification(subscription, settings, siteUrl = '') {
+  const baseUrl = String(siteUrl || (env.CLIENT_URL || '').split(',')[0] || '')
+    .trim()
+    .replace(/\/$/, '');
+  const subscriptionNumber = buildSubscriptionReference(subscription);
+  const planName =
+    subscription.planName ||
+    (subscription.plan && subscription.plan.name ? subscription.plan.name : '') ||
+    'Plan de suscripción';
+  const contact = subscription.contact || {};
+  const customerName = [contact.firstName, contact.lastName].filter(Boolean).join(' ').trim();
+  const address = subscription.address || {};
+  const addressParts = [
+    [address.street, address.number].filter(Boolean).join(' '),
+    address.floor,
+    address.city,
+    address.province,
+    address.postalCode ? `CP ${address.postalCode}` : '',
+  ].filter(Boolean);
+  const frequencyWeeks = Number(subscription.frequencyWeeks) || 1;
+  const frequencyText =
+    frequencyWeeks === 1
+      ? 'Semanal (1 BOX por semana, 4 entregas al mes)'
+      : `Cada ${frequencyWeeks} semanas`;
+  const itemsText =
+    (subscription.items || [])
+      .map((item) => {
+        let detail;
+        if (item.modality === 'kilo') {
+          detail = `${formatKg(item.quantity)} kg de ${item.name || 'Producto'}`;
+        } else if (item.modality === 'amount') {
+          detail = `${formatMoney(item.amount || item.subtotal)} de ${item.name || 'Producto'}`;
+        } else {
+          detail = `${Number(item.quantity) || 0} x ${item.name || 'Producto'}`;
+        }
+        return `• ${detail}${Number(item.subtotal) > 0 ? ` — ${formatMoney(item.subtotal)}` : ''}`;
+      })
+      .join('\n') || '• Sin productos detallados';
+  const variables = {
+    subscriptionNumber,
+    createdAt: subscription.createdAt
+      ? new Date(subscription.createdAt).toLocaleString('es-AR')
+      : '',
+    customerName: customerName || 'Sin nombre',
+    customerPhone: contact.phone || 'No informado',
+    customerEmail: contact.email || 'No informado',
+    planName,
+    frequencyText,
+    paymentMethodText:
+      SUBSCRIPTION_PAYMENT_LABELS[subscription.paymentMethod] ||
+      subscription.paymentMethod ||
+      'No informado',
+    total: formatMoney(subscription.totals?.total),
+    monthlyAmount: formatMoney(subscription.billingPlan?.monthlyAmount),
+    nextBillingDate: formatDateAr(subscription.nextBillingDate),
+    nextDeliveryDate: formatDateAr(subscription.nextDeliveryDate),
+    deliveryAddress: addressParts.join(', ') || 'A coordinar',
+    itemsText,
+    notesLine: subscription.notes ? `Notas del cliente: ${subscription.notes}` : '',
+    adminUrl: baseUrl ? `${baseUrl}/admin/suscripciones` : '',
+  };
+
+  return {
+    to: resolveOrderNotificationRecipient(settings),
+    variables,
+  };
+}
+
+async function sendNewSubscriptionNotification(subscription, { settings = null, siteUrl = '' } = {}) {
+  const settingsData = settings || (await SiteSettings.findOne({ key: 'site' }).lean());
+  const { to, variables } = buildNewSubscriptionNotification(subscription, settingsData, siteUrl);
+  if (!to) {
+    console.log(
+      `[mail] aviso de nueva suscripción sin destinatario: ${variables.subscriptionNumber}`
+    );
+    return { sent: false, reason: 'NO_RECIPIENT' };
+  }
+
+  return sendTemplateEmail({
+    key: 'admin_new_subscription',
+    to,
+    variables,
+    fallbackSubject: ADMIN_NEW_SUBSCRIPTION_FALLBACK_SUBJECT,
+    fallbackBody: ADMIN_NEW_SUBSCRIPTION_FALLBACK_BODY,
+  });
+}
+
 async function sendPaymentReceived(order) {
   return sendTemplateEmail({
     key: 'payment_received',
@@ -356,15 +478,19 @@ module.exports = {
   sendTemplateEmail,
   sendOrderConfirmation,
   sendNewOrderNotification,
+  sendNewSubscriptionNotification,
   sendPaymentReceived,
   sendStatusChange,
   sendPasswordReset,
   sendContactMessage,
   sendNewsletterWelcome,
   buildNewOrderNotification,
+  buildNewSubscriptionNotification,
   resolveOrderNotificationRecipient,
   renderString,
   formatMoney,
   ADMIN_NEW_ORDER_FALLBACK_SUBJECT,
   ADMIN_NEW_ORDER_FALLBACK_BODY,
+  ADMIN_NEW_SUBSCRIPTION_FALLBACK_SUBJECT,
+  ADMIN_NEW_SUBSCRIPTION_FALLBACK_BODY,
 };

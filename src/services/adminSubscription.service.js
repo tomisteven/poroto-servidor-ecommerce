@@ -14,6 +14,7 @@ const subscriptionPayment = require('./subscriptionPayment.service');
 const subscriptionScheduler = require('./subscriptionScheduler.service');
 const { revalidate } = require('./revalidate.service');
 const { SUBSCRIPTION_STATUS } = require('../config/constants');
+const { buildSubscriptionReference } = require('../utils/subscriptionNumber');
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -52,6 +53,7 @@ function serializeSubscription(subscription) {
           : null;
   return {
     ...withId(subscription),
+    subscriptionNumber: buildSubscriptionReference(subscription),
     user,
     contact,
     plan: subscription.plan && subscription.plan._id
@@ -112,6 +114,7 @@ async function listSubscriptions(query = {}) {
       .limit(100)
       .lean();
     filter.$or = [
+      { subscriptionNumber: { $regex: escaped, $options: 'i' } },
       { user: { $in: users.map((user) => user._id) } },
       { 'contact.firstName': { $regex: escaped, $options: 'i' } },
       { 'contact.lastName': { $regex: escaped, $options: 'i' } },

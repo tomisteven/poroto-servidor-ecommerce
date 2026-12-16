@@ -58,7 +58,7 @@ function buildMessage({ subscription, items = [], intro = '' }) {
     '',
     'NUEVA SUSCRIPCIÓN',
     `Plan: ${subscription.planName || subscription.plan?.name || ''}`,
-    `Referencia: ${subscription._id || subscription.id || ''}`,
+    `Referencia: ${subscription.subscriptionNumber || subscription._id || subscription.id || ''}`,
     `Cliente: ${customerName || 'Sin nombre'}`,
     contact.phone ? `Teléfono: ${contact.phone}` : null,
     contact.email ? `Email: ${contact.email}` : null,

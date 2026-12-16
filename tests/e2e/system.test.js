@@ -225,6 +225,7 @@ describe('Sistema E2E', () => {
 
     expect(created.status).toBe(201);
     expect(created.body.data.subscription.planName).toBe(customPlan.name);
+    expect(created.body.data.subscription.subscriptionNumber).toMatch(/^SUS-\d{8}-\d{4}$/);
     expect(created.body.data.subscription.contact.phone).toBe('1123456789');
     expect(
       created.body.data.quote.items.some((item) => item.modality === 'kilo')
@@ -252,9 +253,21 @@ describe('Sistema E2E', () => {
       `/api/admin/subscriptions?plan=${customPlan.id}&limit=100`
     );
     expect(adminList.status).toBe(200);
+    const listedSubscription = adminList.body.data.items.find(
+      (item) => item.contact?.phone === '1123456789' || item.user?.phone === '1123456789'
+    );
+    expect(listedSubscription).toBeTruthy();
+    expect(listedSubscription.subscriptionNumber).toBe(
+      created.body.data.subscription.subscriptionNumber
+    );
+
+    const searchByNumber = await agent.get('/api/admin/subscriptions').query({
+      search: created.body.data.subscription.subscriptionNumber,
+    });
+    expect(searchByNumber.status).toBe(200);
     expect(
-      adminList.body.data.items.some(
-        (item) => item.contact?.phone === '1123456789' || item.user?.phone === '1123456789'
+      searchByNumber.body.data.items.some(
+        (item) => item.subscriptionNumber === created.body.data.subscription.subscriptionNumber
       )
     ).toBe(true);
   });

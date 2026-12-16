@@ -10,6 +10,7 @@ const { notifySubscriptionEvent } = require('./subscriptionNotification.service'
 const { nextPreferredDeliveryDate } = require('./subscriptionDelivery.service');
 const { buildSubscriptionWhatsApp } = require('./subscriptionWhatsApp.service');
 const { revalidate } = require('./revalidate.service');
+const { generateSubscriptionNumber } = require('../utils/subscriptionNumber');
 
 const CATALOG_CATEGORY_PRIORITY = {
   'piedras-sanitarias': 1,
@@ -209,7 +210,9 @@ async function createCustomSubscription({
     minimumDaysAhead: 1,
   });
 
+  const subscriptionNumber = await generateSubscriptionNumber();
   const subscription = await Subscription.create({
+    subscriptionNumber,
     user: user?._id || null,
     contact: normalizeContact(contact),
     plan: plan._id,
@@ -276,6 +279,7 @@ async function createCustomSubscription({
   return {
     subscription: {
       id: subscription._id.toString(),
+      subscriptionNumber: subscription.subscriptionNumber,
       status: subscription.status,
       frequencyWeeks: subscription.frequencyWeeks,
       nextBillingDate: subscription.nextBillingDate,
