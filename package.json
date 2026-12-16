@@ -8,6 +8,7 @@
     "dev": "nodemon src/local.js",
     "start": "node src/local.js",
     "seed": "node src/scripts/seed.js",
+    "backfill:identity": "node src/scripts/backfill-customer-identity.js",
     "test": "jest --runInBand",
     "test:e2e": "jest --config jest.config.e2e.js --runInBand"
   },

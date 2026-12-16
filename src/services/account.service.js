@@ -3,6 +3,9 @@ const AppError = require('../utils/AppError');
 const { issueSession } = require('../utils/tokens');
 const { sanitizeUser } = require('./auth.service');
 const { logAudit } = require('./audit.service');
+const { normalizeEmail, normalizeDni, normalizePhone } = require('../utils/identity');
+const { claimGuestRecords } = require('./customerLink.service');
+const { listSubscriptionsForUser } = require('./customerSubscription.service');
 
 const MAX_ADDRESSES = 10;
 
@@ -44,11 +47,66 @@ function getProfile(user) {
   return sanitizeUser(user);
 }
 
+async function listSubscriptions(user) {
+  return listSubscriptionsForUser(user);
+}
+
 async function updateProfile(user, payload, req) {
+  const currentEmail = normalizeEmail(user.email);
+  const nextEmail =
+    payload.email !== undefined ? normalizeEmail(payload.email) : currentEmail;
+  const currentPhone = String(user.phone || '').trim();
+  const nextPhone =
+    payload.phone !== undefined ? String(payload.phone || '').trim() : currentPhone;
+  const currentDni = String(user.dni || '').trim();
+  const nextDni =
+    payload.dni !== undefined ? String(payload.dni || '').trim() : currentDni;
+
+  const nextPhoneNormalized = normalizePhone(nextPhone);
+  const nextDniNormalized = normalizeDni(nextDni);
+
+  if (!nextEmail && !nextPhoneNormalized && !nextDniNormalized) {
+    throw new AppError(
+      'Dejá al menos tu DNI o teléfono para poder ingresar a tu cuenta.',
+      422,
+      'IDENTITY_REQUIRED'
+    );
+  }
+
+  const or = [];
+  if (nextEmail && nextEmail !== currentEmail) or.push({ email: nextEmail });
+  if (
+    nextPhoneNormalized &&
+    nextPhoneNormalized !== (normalizePhone(currentPhone) || user.phoneNormalized || '')
+  ) {
+    or.push({ phoneNormalized: nextPhoneNormalized });
+  }
+  if (
+    nextDniNormalized &&
+    nextDniNormalized !== (normalizeDni(currentDni) || user.dniNormalized || '')
+  ) {
+    or.push({ dniNormalized: nextDniNormalized });
+  }
+
+  if (or.length) {
+    const existing = await User.findOne({ _id: { $ne: user._id }, $or: or });
+    if (existing) {
+      if (nextEmail && existing.email === nextEmail) {
+        throw new AppError('Ya existe otra cuenta con ese email.', 409, 'EMAIL_IN_USE');
+      }
+      if (nextDniNormalized && existing.dniNormalized === nextDniNormalized) {
+        throw new AppError('Ya existe otra cuenta con ese DNI.', 409, 'DNI_IN_USE');
+      }
+      throw new AppError('Ya existe otra cuenta con ese teléfono.', 409, 'PHONE_IN_USE');
+    }
+  }
+
   user.name = payload.name;
-  user.phone = payload.phone || '';
-  user.dni = payload.dni || '';
+  if (payload.email !== undefined) user.email = nextEmail || undefined;
+  if (payload.phone !== undefined) user.phone = nextPhone;
+  if (payload.dni !== undefined) user.dni = nextDni;
   await user.save();
+  await claimGuestRecords(user);
 
   await logAudit({
     req,
@@ -57,7 +115,7 @@ async function updateProfile(user, payload, req) {
     moduleName: 'account',
     entity: 'User',
     entityId: user._id,
-    changes: { name: user.name, phone: user.phone, dni: user.dni },
+    changes: { name: user.name, phone: user.phone, dni: user.dni, email: user.email },
   });
 
   return sanitizeUser(user);
@@ -189,4 +247,5 @@ module.exports = {
   createAddress,
   updateAddress,
   deleteAddress,
+  listSubscriptions,
 };

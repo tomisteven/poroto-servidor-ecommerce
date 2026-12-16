@@ -11,6 +11,7 @@ const { nextPreferredDeliveryDate } = require('./subscriptionDelivery.service');
 const { buildSubscriptionWhatsApp } = require('./subscriptionWhatsApp.service');
 const { revalidate } = require('./revalidate.service');
 const { generateSubscriptionNumber } = require('../utils/subscriptionNumber');
+const { normalizeDni, normalizePhone } = require('../utils/identity');
 
 const CATALOG_CATEGORY_PRIORITY = {
   'piedras-sanitarias': 1,
@@ -123,12 +124,16 @@ async function getCustomPlan() {
 }
 
 function normalizeContact(contact = {}) {
+  const phone = String(contact.phone || '').trim().slice(0, 40);
+  const dni = String(contact.dni || '').trim().slice(0, 20);
   return {
     firstName: String(contact.firstName || '').trim().slice(0, 80),
     lastName: String(contact.lastName || '').trim().slice(0, 80),
     email: String(contact.email || '').trim().toLowerCase().slice(0, 160),
-    phone: String(contact.phone || '').trim().slice(0, 40),
-    dni: String(contact.dni || '').trim().slice(0, 20),
+    phone,
+    phoneNormalized: normalizePhone(phone),
+    dni,
+    dniNormalized: normalizeDni(dni),
   };
 }
 

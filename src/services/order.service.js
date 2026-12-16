@@ -21,6 +21,7 @@ const {
   PAYMENT_METHODS,
 } = require('../config/constants');
 const { formatOptionLabel, parseWeightKg } = require('../utils/productOption');
+const { normalizeDni, normalizePhone, normalizeEmail, matchesCustomerIdentity } = require('../utils/identity');
 
 const PAYMENT_LABELS = {
   mercadopago: 'Mercado Pago',
@@ -55,12 +56,16 @@ async function generateOrderNumber() {
 }
 
 function normalizeCustomer(input = {}, { requireEmail = true } = {}) {
+  const phone = String(input.phone || '').trim().slice(0, 40);
+  const dni = String(input.dni || '').trim().slice(0, 20);
   const customer = {
     firstName: String(input.firstName || '').trim().slice(0, 80),
     lastName: String(input.lastName || '').trim().slice(0, 80),
     email: String(input.email || '').trim().toLowerCase().slice(0, 180),
-    phone: String(input.phone || '').trim().slice(0, 40),
-    dni: String(input.dni || '').trim().slice(0, 20),
+    phone,
+    phoneNormalized: normalizePhone(phone),
+    dni,
+    dniNormalized: normalizeDni(dni),
   };
 
   if (!customer.firstName || !customer.lastName) {
@@ -684,6 +689,7 @@ async function findOrderForCustomer({ orderNumber, email, user }) {
 
   const isOwner =
     (user && order.user && String(order.user) === String(user._id)) ||
+    (user && matchesCustomerIdentity(order.customer, user)) ||
     (email && order.customer.email === String(email).toLowerCase().trim());
 
   if (!isOwner) {
@@ -772,7 +778,14 @@ async function uploadOrderReceipt({ orderNumber, email, user, file }) {
 
 async function listCustomerOrders(user, query = {}) {
   const { page, limit, skip } = parsePagination(query, { defaultLimit: 10, maxLimit: 30 });
-  const filter = { $or: [{ user: user._id }, { 'customer.email': user.email }] };
+  const filterOr = [{ user: user._id }];
+  const email = normalizeEmail(user.email);
+  const phone = normalizePhone(user.phone) || user.phoneNormalized || '';
+  const dni = normalizeDni(user.dni) || user.dniNormalized || '';
+  if (email) filterOr.push({ 'customer.email': email });
+  if (phone) filterOr.push({ 'customer.phoneNormalized': phone });
+  if (dni) filterOr.push({ 'customer.dniNormalized': dni });
+  const filter = { $or: filterOr };
   const [items, total] = await Promise.all([
     Order.find(filter).sort('-createdAt').skip(skip).limit(limit).lean(),
     Order.countDocuments(filter),

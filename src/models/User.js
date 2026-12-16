@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcrypt');
 const { ROLES } = require('../config/constants');
+const { normalizeEmail, normalizeDni, normalizePhone } = require('../utils/identity');
 const { baseSchemaOptions, addressSchema, transformDocument } = require('./base');
 
 const refreshTokenSchema = new mongoose.Schema(
@@ -24,8 +25,6 @@ const userSchema = new mongoose.Schema(
     },
     email: {
       type: String,
-      required: [true, 'El email es obligatorio'],
-      unique: true,
       lowercase: true,
       trim: true,
       match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'El email no es válido'],
@@ -42,7 +41,9 @@ const userSchema = new mongoose.Schema(
       index: true,
     },
     phone: { type: String, trim: true, default: '' },
+    phoneNormalized: { type: String, trim: true },
     dni: { type: String, trim: true, default: '' },
+    dniNormalized: { type: String, trim: true },
     isBlocked: { type: Boolean, default: false },
     blockedReason: { type: String, trim: true, default: '' },
     addresses: { type: [addressSchema], default: [] },
@@ -54,6 +55,27 @@ const userSchema = new mongoose.Schema(
   },
   baseSchemaOptions
 );
+
+userSchema.index(
+  { email: 1 },
+  { unique: true, partialFilterExpression: { email: { $type: 'string' } } }
+);
+userSchema.index({ phoneNormalized: 1 });
+userSchema.index({ dniNormalized: 1 });
+
+userSchema.pre('validate', function normalizeIdentity() {
+  if (typeof this.email === 'string') {
+    const email = normalizeEmail(this.email);
+    this.email = email || undefined;
+  }
+  if (typeof this.phone === 'string') this.phone = this.phone.trim();
+  if (typeof this.dni === 'string') this.dni = this.dni.trim();
+
+  const phoneNormalized = normalizePhone(this.phone);
+  this.phoneNormalized = phoneNormalized || undefined;
+  const dniNormalized = normalizeDni(this.dni);
+  this.dniNormalized = dniNormalized || undefined;
+});
 
 userSchema.pre('save', async function hashPassword() {
   if (!this.isModified('password')) return;
@@ -70,6 +92,8 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
   delete object.refreshTokens;
   delete object.passwordResetTokenHash;
   delete object.passwordResetExpires;
+  delete object.phoneNormalized;
+  delete object.dniNormalized;
   return object;
 };
 
@@ -81,6 +105,8 @@ userSchema.set('toJSON', {
     delete ret.refreshTokens;
     delete ret.passwordResetTokenHash;
     delete ret.passwordResetExpires;
+    delete ret.phoneNormalized;
+    delete ret.dniNormalized;
     return transformDocument(_doc, ret);
   },
 });

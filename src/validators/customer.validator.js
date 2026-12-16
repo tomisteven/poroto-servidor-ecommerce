@@ -1,4 +1,8 @@
 const { z } = require('zod');
+const {
+  phoneSchema,
+  dniSchema,
+} = require('./auth.validator');
 
 const passwordSchema = z
   .string()
@@ -9,8 +13,11 @@ const passwordSchema = z
 
 const profileSchema = z.object({
   name: z.string().trim().min(2, 'Ingresá tu nombre').max(120),
-  phone: z.string().trim().max(30).optional().default(''),
-  dni: z.string().trim().max(20).optional().default(''),
+  email: z
+    .union([z.literal(''), z.string().trim().toLowerCase().email('Ingresá un email válido')])
+    .optional(),
+  phone: phoneSchema({ withDefault: false }),
+  dni: dniSchema({ withDefault: false }),
 });
 
 const changePasswordSchema = z.object({

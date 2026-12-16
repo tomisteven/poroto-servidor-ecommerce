@@ -49,7 +49,9 @@ const orderSchema = new mongoose.Schema(
       lastName: { type: String, trim: true, default: '' },
       email: { type: String, lowercase: true, trim: true, default: '' },
       phone: { type: String, trim: true, default: '' },
+      phoneNormalized: { type: String, trim: true, default: '' },
       dni: { type: String, trim: true, default: '' },
+      dniNormalized: { type: String, trim: true, default: '' },
     },
 
     items: { type: [orderItemSchema], default: [] },
@@ -104,6 +106,8 @@ const orderSchema = new mongoose.Schema(
 
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ 'customer.email': 1, createdAt: -1 });
+orderSchema.index({ 'customer.phoneNormalized': 1 });
+orderSchema.index({ 'customer.dniNormalized': 1 });
 orderSchema.index({ expiresAt: 1, status: 1 });
 
 module.exports = mongoose.model('Order', orderSchema);

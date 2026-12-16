@@ -315,6 +315,121 @@ describe('Sistema E2E', () => {
     expect(updated.body.data.user.name).toBe('Cliente Actualizado');
   });
 
+  test('ingresa con DNI o teléfono y ve suscripciones y pedidos vinculados', async () => {
+    const phone = '11 5555-4444';
+    const dni = '39.123.456';
+
+    const createdSub = await request(app)
+      .post('/api/storefront/subscriptions/custom')
+      .send({
+        contact: {
+          firstName: 'Cliente',
+          lastName: 'Suscripto',
+          email: '',
+          phone,
+          dni,
+        },
+        address: {
+          street: 'Av. Rivadavia',
+          number: '1234',
+          city: 'CABA',
+          province: 'Buenos Aires',
+          postalCode: '1405',
+        },
+        frequencyWeeks: 4,
+        billingCycle: 'monthly',
+        items: [{ productId: unitProduct.id, modality: 'unit', quantity: 1 }],
+        notes: 'Suscripción para vincular a la cuenta',
+        termsAccepted: true,
+        consentAccepted: true,
+      });
+    expect(createdSub.status).toBe(201);
+
+    const createdOrder = await request(app)
+      .post('/api/storefront/orders')
+      .send({
+        customer: {
+          firstName: 'Cliente',
+          lastName: 'Suscripto',
+          email: '',
+          phone,
+          dni,
+        },
+        items: [{ productId: unitProduct.id, quantity: 1 }],
+        deliveryMethod: 'pickup',
+        paymentMethod: 'whatsapp',
+      });
+    expect(createdOrder.status).toBe(201);
+
+    const agent = request.agent(app);
+    const register = await agent.post('/api/auth/register').send({
+      name: 'Cliente Suscripto',
+      dni,
+      phone,
+      password: 'Cliente1234!',
+    });
+    expect(register.status).toBe(201);
+    expect(register.body.data.user.email).toBeUndefined();
+
+    const subscriptions = await agent.get('/api/account/subscriptions');
+    expect(subscriptions.status).toBe(200);
+    const mine = subscriptions.body.data.items.find(
+      (item) => item.subscriptionNumber === createdSub.body.data.subscription.subscriptionNumber
+    );
+    expect(mine).toBeTruthy();
+    expect(mine.planName).toBeTruthy();
+    expect(mine.items.length).toBeGreaterThan(0);
+    expect(mine.billingPlan.monthlyAmount).toBeGreaterThan(0);
+    expect(mine.totals.productCost).toBeUndefined();
+
+    const orders = await agent.get('/api/account/orders');
+    expect(orders.status).toBe(200);
+    expect(
+      orders.body.data.items.some(
+        (order) => order.orderNumber === createdOrder.body.data.order.orderNumber
+      )
+    ).toBe(true);
+    const guestOrderDetail = await agent.get(
+      `/api/storefront/orders/${createdOrder.body.data.order.orderNumber}`
+    );
+    expect(guestOrderDetail.status).toBe(200);
+
+    await agent.post('/api/auth/logout');
+    const loginDni = await agent.post('/api/auth/login').send({
+      identifier: '39.123.456',
+      password: 'Cliente1234!',
+    });
+    expect(loginDni.status).toBe(200);
+
+    const phoneAgent = request.agent(app);
+    const loginPhone = await phoneAgent.post('/api/auth/login').send({
+      identifier: '+54 9 11 5555-4444',
+      password: 'Cliente1234!',
+    });
+    expect(loginPhone.status).toBe(200);
+    const subsAfterLogin = await phoneAgent.get('/api/account/subscriptions');
+    expect(subsAfterLogin.status).toBe(200);
+    expect(subsAfterLogin.body.data.items.length).toBeGreaterThanOrEqual(1);
+
+    const duplicate = await request(app).post('/api/auth/register').send({
+      name: 'Otra Persona',
+      phone: '1155554444',
+      password: 'Cliente1234!',
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.code).toBe('PHONE_IN_USE');
+
+    const email = `suscripto-${Date.now()}@example.com`;
+    const updated = await phoneAgent.patch('/api/account/profile').send({
+      name: 'Cliente Suscripto',
+      email,
+      phone,
+      dni,
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.user.email).toBe(email);
+  });
+
   test('checkout, reserva de stock y cancelación del cliente', async () => {
     const before = await request(app).get(`/api/storefront/products/${product.slug}`);
     const initialStock = before.body.data.product.stock;

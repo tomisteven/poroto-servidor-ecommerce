@@ -7,6 +7,8 @@ const {
   verifyRefreshToken,
   issueSession,
 } = require('../utils/tokens');
+const { normalizeEmail, normalizeDni, normalizePhone } = require('../utils/identity');
+const { claimGuestRecords } = require('./customerLink.service');
 const { logAudit } = require('./audit.service');
 const { sendPasswordReset } = require('./email.service');
 
@@ -17,22 +19,79 @@ function sanitizeUser(user) {
   return user;
 }
 
-async function register({ name, email, password, phone }, req) {
-  const normalizedEmail = email.toLowerCase().trim();
-  const existing = await User.findOne({ email: normalizedEmail });
+function buildIdentityQuery({ email, phone, dni }) {
+  const or = [];
+  if (email) or.push({ email });
+  if (phone) or.push({ phoneNormalized: phone });
+  if (dni) or.push({ dniNormalized: dni });
+  return or;
+}
 
-  if (existing) {
-    throw new AppError('Ya existe una cuenta con ese email.', 409, 'EMAIL_IN_USE');
+function findUserByIdentifier(rawIdentifier) {
+  const raw = String(rawIdentifier || '').trim();
+  if (!raw) return null;
+
+  if (raw.includes('@')) {
+    return User.findOne({ email: raw.toLowerCase() }).select('+password');
+  }
+
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return null;
+  const dni = normalizeDni(raw);
+  const phone = normalizePhone(raw);
+  const or = [];
+  if (dni && digits.length >= 6 && dni.length <= 9) {
+    or.push({ dniNormalized: dni });
+  }
+  if (phone && digits.length >= 8) {
+    or.push({ phoneNormalized: phone });
+  }
+  if (!or.length) return null;
+
+  return User.findOne({ $or: or }).select('+password');
+}
+
+async function register({ name, email, password, phone, dni }, req) {
+  const normalizedEmail = normalizeEmail(email);
+  const normalizedPhone = normalizePhone(phone);
+  const normalizedDni = normalizeDni(dni);
+  const or = buildIdentityQuery({
+    email: normalizedEmail,
+    phone: normalizedPhone,
+    dni: normalizedDni,
+  });
+
+  if (or.length) {
+    const existing = await User.findOne({ $or: or });
+    if (existing) {
+      if (normalizedEmail && existing.email === normalizedEmail) {
+        throw new AppError('Ya existe una cuenta con ese email.', 409, 'EMAIL_IN_USE');
+      }
+      if (normalizedDni && existing.dniNormalized === normalizedDni) {
+        throw new AppError(
+          'Ya existe una cuenta con ese DNI. Probá iniciar sesión.',
+          409,
+          'DNI_IN_USE'
+        );
+      }
+      throw new AppError(
+        'Ya existe una cuenta con ese teléfono. Probá iniciar sesión.',
+        409,
+        'PHONE_IN_USE'
+      );
+    }
   }
 
   const user = await User.create({
     name,
-    email: normalizedEmail,
+    email: normalizedEmail || undefined,
     password,
-    phone: phone || '',
+    phone: String(phone || '').trim(),
+    dni: String(dni || '').trim(),
     role: 'customer',
   });
 
+  await claimGuestRecords(user);
   const tokens = await issueSession(user, req);
 
   await logAudit({
@@ -47,11 +106,20 @@ async function register({ name, email, password, phone }, req) {
   return { user: sanitizeUser(user), tokens };
 }
 
-async function login({ email, password }, req) {
-  const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+password');
+async function login({ email, identifier, password }, req) {
+  const rawIdentifier = String(identifier || email || '').trim();
+  if (!rawIdentifier) {
+    throw new AppError('Ingresá tu DNI, teléfono o email.', 422, 'IDENTIFIER_REQUIRED');
+  }
+
+  const user = await findUserByIdentifier(rawIdentifier);
 
   if (!user || !(await user.comparePassword(password))) {
-    throw new AppError('Email o contraseña incorrectos.', 401, 'INVALID_CREDENTIALS');
+    throw new AppError(
+      'Los datos de ingreso o la contraseña son incorrectos.',
+      401,
+      'INVALID_CREDENTIALS'
+    );
   }
 
   if (user.isBlocked) {
@@ -63,6 +131,7 @@ async function login({ email, password }, req) {
   }
 
   user.lastLoginAt = new Date();
+  await claimGuestRecords(user);
   const tokens = await issueSession(user, req);
 
   await logAudit({
@@ -110,6 +179,7 @@ async function refresh(refreshToken, req) {
     (entry) => entry.tokenHash !== tokenHash && entry.expiresAt > now
   );
 
+  await claimGuestRecords(user);
   const tokens = await issueSession(user, req);
 
   return { user: sanitizeUser(user), tokens };

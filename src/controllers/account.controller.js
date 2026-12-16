@@ -47,6 +47,13 @@ const deleteAddress = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const listSubscriptions = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: { items: await accountService.listSubscriptions(req.user) },
+  });
+});
+
 module.exports = {
   getProfile,
   updateProfile,
@@ -55,4 +62,5 @@ module.exports = {
   createAddress,
   updateAddress,
   deleteAddress,
+  listSubscriptions,
 };

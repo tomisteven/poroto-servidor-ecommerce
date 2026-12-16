@@ -53,7 +53,9 @@ const subscriptionContactSchema = new mongoose.Schema(
     lastName: { type: String, trim: true, default: '', maxlength: 80 },
     email: { type: String, trim: true, lowercase: true, default: '', maxlength: 160 },
     phone: { type: String, trim: true, default: '', maxlength: 40 },
+    phoneNormalized: { type: String, trim: true, default: '', maxlength: 20 },
     dni: { type: String, trim: true, default: '', maxlength: 20 },
+    dniNormalized: { type: String, trim: true, default: '', maxlength: 20 },
   },
   { _id: false }
 );
@@ -157,6 +159,8 @@ const subscriptionSchema = new mongoose.Schema(
 subscriptionSchema.index({ status: 1, nextBillingDate: 1 });
 subscriptionSchema.index({ status: 1, nextDeliveryDate: 1 });
 subscriptionSchema.index({ user: 1, status: 1 });
+subscriptionSchema.index({ 'contact.phoneNormalized': 1 });
+subscriptionSchema.index({ 'contact.dniNormalized': 1 });
 subscriptionSchema.index(
   { referralCode: 1 },
   { unique: true, partialFilterExpression: { referralCode: { $type: 'string' } } }

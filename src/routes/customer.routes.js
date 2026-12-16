@@ -30,6 +30,7 @@ router.patch(
 );
 router.delete('/addresses/:addressId', accountController.deleteAddress);
 
+router.get('/subscriptions', accountController.listSubscriptions);
 router.get('/orders', orderController.mine);
 
 module.exports = router;
