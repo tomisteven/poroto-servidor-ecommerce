@@ -252,7 +252,10 @@ async function prepareProductData(data, existing = null) {
 async function createProduct(data) {
   const prepared = await prepareProductData(data);
   const product = await Product.create(prepared);
-  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  await revalidate(
+    ['products', 'home', 'subscriptions', 'sitemap', `product-${product.slug}`],
+    ['/', '/productos', '/sitemap.xml', `/producto/${product.slug}`]
+  );
 
   return getProduct(product._id);
 }
@@ -261,10 +264,48 @@ async function updateProduct(id, data) {
   const product = await Product.findById(id);
   if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
 
+  const previousSlug = product.slug;
+  const previousCategory = product.category;
+  const previousBrand = product.brand;
+
   const prepared = await prepareProductData(data, product);
   product.set(prepared);
   await product.save();
-  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+
+  const tags = [
+    'products',
+    'home',
+    'subscriptions',
+    'sitemap',
+    `product-${product.slug}`,
+  ];
+  const paths = ['/', '/productos', '/sitemap.xml', `/producto/${product.slug}`];
+
+  if (previousSlug && previousSlug !== product.slug) {
+    tags.push(`product-${previousSlug}`);
+    paths.push(`/producto/${previousSlug}`);
+  }
+
+  const categoryIds = [
+    ...new Set([previousCategory, product.category].filter(Boolean).map(String)),
+  ];
+  const brandIds = [...new Set([previousBrand, product.brand].filter(Boolean).map(String))];
+  if (categoryIds.length || brandIds.length) {
+    const [categories, brands] = await Promise.all([
+      categoryIds.length
+        ? Category.find({ _id: { $in: categoryIds } }).select('slug').lean()
+        : [],
+      brandIds.length ? Brand.find({ _id: { $in: brandIds } }).select('slug').lean() : [],
+    ]);
+    categories.forEach((category) => {
+      if (category.slug) paths.push(`/${category.slug}`);
+    });
+    brands.forEach((brand) => {
+      if (brand.slug) paths.push(`/marca/${brand.slug}`);
+    });
+  }
+
+  await revalidate([...new Set(tags)], [...new Set(paths)]);
 
   return getProduct(product._id);
 }
@@ -276,7 +317,10 @@ async function updateStock(id, data) {
   if (data.stock !== undefined) product.stock = data.stock;
   if (data.stockKg !== undefined) product.stockKg = data.stockKg;
   await product.save();
-  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  await revalidate(
+    ['products', 'home', 'subscriptions', 'sitemap', `product-${product.slug}`],
+    ['/', '/productos', '/sitemap.xml', `/producto/${product.slug}`]
+  );
 
   return getProduct(product._id);
 }
@@ -287,7 +331,10 @@ async function archiveProduct(id) {
 
   product.status = 'archivado';
   await product.save();
-  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  await revalidate(
+    ['products', 'home', 'subscriptions', 'sitemap', `product-${product.slug}`],
+    ['/', '/productos', '/sitemap.xml', `/producto/${product.slug}`]
+  );
 
   return getProduct(product._id);
 }
@@ -342,7 +389,10 @@ async function duplicateProduct(id) {
     seo: { ...(source.seo || {}), canonical: '' },
   });
 
-  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos']).catch(() => {});
+  await revalidate(
+    ['products', 'home', 'subscriptions', 'sitemap'],
+    ['/', '/productos', '/sitemap.xml']
+  );
   return getProduct(copy._id);
 }
 
@@ -356,7 +406,10 @@ async function deleteProduct(id) {
   );
   await Product.deleteOne({ _id: product._id });
 
-  revalidate(['products', 'home', 'subscriptions'], ['/', '/productos', `/producto/${product.slug}`]).catch(() => {});
+  await revalidate(
+    ['products', 'home', 'subscriptions', 'sitemap', `product-${product.slug}`],
+    ['/', '/productos', '/sitemap.xml', `/producto/${product.slug}`]
+  );
 
   return { id: product._id.toString(), name: product.name, slug: product.slug };
 }
@@ -443,15 +496,23 @@ async function bulkUpdateProducts({ ids, action, categoryId, brandId, tagId, per
     throw new AppError('La acción masiva no es válida.', 422, 'INVALID_BULK_ACTION');
   }
 
-  const tagsToRevalidate = ['products', 'home', 'subscriptions'];
+  const tagsToRevalidate = [
+    'products',
+    'home',
+    'subscriptions',
+    'sitemap',
+    ...products.map((product) => `product-${product.slug}`),
+  ];
   if (action === 'setCategory') tagsToRevalidate.push('categories', 'navigation');
   if (action === 'setBrand') tagsToRevalidate.push('brands');
   if (action === 'tagAdd' || action === 'tagRemove') tagsToRevalidate.push('tags');
 
-  revalidate(
-    tagsToRevalidate,
-    ['/', '/productos', ...products.map((product) => `/producto/${product.slug}`)]
-  ).catch(() => {});
+  await revalidate(tagsToRevalidate, [
+    '/',
+    '/productos',
+    '/sitemap.xml',
+    ...products.map((product) => `/producto/${product.slug}`),
+  ]);
 
   return {
     action,
