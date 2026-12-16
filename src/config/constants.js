@@ -46,6 +46,7 @@ const HOME_SECTION_TYPES = Object.freeze([
   'hero',
   'benefits',
   'howToBuy',
+  'subscriptionSpotlight',
   'featuredCategories',
   'featuredProducts',
   'offers',

@@ -582,9 +582,19 @@ Revisala en el panel: {{adminUrl}}`,
       content: { bannerPosition: 'hero' },
     },
     {
+      name: 'Suscripción destacada',
+      type: 'subscriptionSpotlight',
+      order: 2,
+      content: {
+        eyebrow: 'Suscripción al Club Poroto',
+        title: 'Suscripción mensual: recibí tu BOX todas las semanas',
+        text: 'Un BOX por semana en la puerta de tu casa: 4 entregas al mes con precio mensual. Ideal para tener siempre a mano las piedritas, la comida y los accesorios de tu gato.',
+      },
+    },
+    {
       name: 'Cómo comprar',
       type: 'howToBuy',
-      order: 5,
+      order: 6,
       content: {
         eyebrow: 'Comprar es muy fácil',
         title: 'Hacé tu pedido en 3 pasos',
@@ -611,7 +621,7 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Categorías destacadas',
       type: 'featuredCategories',
-      order: 6,
+      order: 7,
       content: {
         title: 'Encontrá lo que buscás',
         categorySlugs: ['alimento-para-perros', 'alimento-para-gatos', 'accesorios'],
@@ -620,7 +630,7 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Marcas',
       type: 'brands',
-      order: 3,
+      order: 4,
       content: {
         title: 'Marcas que trabajamos',
         text: 'Conocé las marcas que elegimos para tu mascota.',
@@ -629,36 +639,36 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Productos destacados',
       type: 'featuredProducts',
-      order: 4,
+      order: 5,
       content: { title: 'Destacados', limit: 8 },
     },
     {
       name: 'Promos y beneficios',
       type: 'midBanner',
-      order: 2,
+      order: 3,
       content: {
         title: 'Más fácil, más rico, más Poroto',
         eyebrow: 'Comprá como te gusta',
-        text: 'Venta por kilo, suscripción con descuento, envíos y retiro sin costo.',
+        text: 'Venta por kilo, envíos, retiro sin costo y asesoramiento personalizado.',
         bannerPosition: 'listing',
       },
     },
     {
       name: 'Ofertas',
       type: 'offers',
-      order: 7,
+      order: 8,
       content: { title: 'Ofertas de la semana', limit: 8 },
     },
     {
       name: 'Novedades',
       type: 'newProducts',
-      order: 9,
+      order: 10,
       content: { title: 'Novedades', limit: 8 },
     },
     {
       name: 'Suscripción al Club Poroto',
       type: 'subscriptionPlans',
-      order: 8,
+      order: 9,
       content: {
         title: 'Suscripción al Club Poroto',
         text: 'Un BOX por semana en tu puerta: 4 entregas al mes con precio mensual.',
@@ -668,7 +678,7 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Marquee de beneficios',
       type: 'marquee',
-      order: 10,
+      order: 11,
       content: {
         items: [
           'Envío a domicilio',
@@ -685,7 +695,7 @@ Revisala en el panel: {{adminUrl}}`,
     {
       name: 'Mapa y local',
       type: 'map',
-      order: 11,
+      order: 12,
       content: { title: 'Visitanos', showHours: true },
     },
   ];

@@ -768,6 +768,11 @@ async function getHome() {
       };
     }
 
+    if (section.type === 'subscriptionSpotlight') {
+      const subscriptionSettings = await getPublicSubscriptionSettings();
+      item.data = { settings: subscriptionSettings };
+    }
+
     if (section.type === 'featuredProducts') {
       const limit = Math.min(Number(content.limit) || 8, 24);
       let products = await findHomeProducts(availableProductsFilter({ isFeatured: true }), {
