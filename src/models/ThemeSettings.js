@@ -12,7 +12,7 @@ const colorsSchema = new mongoose.Schema(
     text: { type: String, default: '#1f2937' },
     muted: { type: String, default: '#6b7280' },
     border: { type: String, default: '#e5e7eb' },
-    success: { type: String, default: '#16a34a' },
+    success: { type: String, default: '#166534' },
     error: { type: String, default: '#dc2626' },
     // Textos de la portada (hero).
     heroTitle: { type: String, default: '#17212b' },
