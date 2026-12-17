@@ -705,6 +705,52 @@ async function saveProductOrdering({ list, ids } = {}) {
   };
 }
 
+async function removeProductFromOrdering(list, productId) {
+  const key = String(list || '');
+  const config = PRODUCT_ORDERING_LISTS[key];
+  if (!config) {
+    throw new AppError('La lista para ordenar no es válida.', 422, 'INVALID_ORDERING_LIST');
+  }
+  if (!['featured', 'offers'].includes(key)) {
+    throw new AppError(
+      'Esta lista incluye todos los productos activos y no permite quitarlos desde acá.',
+      422,
+      'ORDERING_REMOVE_NOT_SUPPORTED'
+    );
+  }
+  if (!mongoose.isValidObjectId(productId)) {
+    throw new AppError('El producto no es válido.', 422, 'INVALID_PRODUCT');
+  }
+
+  const product = await Product.findById(productId);
+  if (!product) {
+    throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
+  }
+
+  if (key === 'featured') {
+    product.isFeatured = false;
+    product.featuredOrder = 0;
+  } else {
+    product.offerPrice = null;
+    product.offerStartsAt = null;
+    product.offerEndsAt = null;
+    product.offersOrder = 0;
+  }
+  await product.save();
+
+  await revalidate(
+    ['products', 'home', 'subscriptions', 'sitemap', `product-${product.slug}`],
+    ['/', '/productos', '/sitemap.xml', `/producto/${product.slug}`]
+  );
+
+  return {
+    list: key,
+    id: product._id.toString(),
+    name: product.name,
+    slug: product.slug,
+  };
+}
+
 async function getCatalogSummary() {
   const [productCounts, totalCategories, totalBrands, totalTags, totalMedia] = await Promise.all([
     Product.aggregate([
@@ -864,6 +910,7 @@ module.exports = {
   bulkUpdateProducts,
   getProductOrdering,
   saveProductOrdering,
+  removeProductFromOrdering,
   getCatalogSummary,
   serializeProduct,
   buildFilter,

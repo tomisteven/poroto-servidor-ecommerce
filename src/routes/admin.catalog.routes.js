@@ -32,6 +32,11 @@ router.patch(
   validate(productOrderingSchema),
   productController.saveOrdering
 );
+router.delete(
+  '/catalog/ordering/:list/:productId',
+  editorOnly,
+  productController.removeOrdering
+);
 
 router.get('/products', productController.list);
 router.post(

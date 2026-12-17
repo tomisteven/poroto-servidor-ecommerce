@@ -548,6 +548,36 @@ describe('Sistema E2E', () => {
     expect(featured.status).toBe(200);
     expect(Array.isArray(featured.body.data.items)).toBe(true);
 
+    if (featured.body.data.items.length) {
+      const target = featured.body.data.items[0];
+      const removed = await agent.delete(
+        `/api/admin/catalog/ordering/featured/${target.id}`
+      );
+      expect(removed.status).toBe(200);
+      expect(removed.body.data.name).toBe(target.name);
+
+      const featuredAfter = await agent.get('/api/admin/catalog/ordering?list=featured');
+      expect(
+        featuredAfter.body.data.items.some((item) => item.id === target.id)
+      ).toBe(false);
+    }
+
+    const notRemovable = await agent.delete(
+      `/api/admin/catalog/ordering/catalog/${catalogItems[0].id}`
+    );
+    expect(notRemovable.status).toBe(422);
+    expect(notRemovable.body.code).toBe('ORDERING_REMOVE_NOT_SUPPORTED');
+
+    const stockProduct = catalogItems[0];
+    const stockBefore =
+      stockProduct.type === 'bulk' ? stockProduct.stockKg : stockProduct.stock;
+    const stockField = stockProduct.type === 'bulk' ? 'stockKg' : 'stock';
+    const stockUpdate = await agent
+      .patch(`/api/admin/products/${stockProduct.id}/stock`)
+      .send({ [stockField]: stockBefore + 5 });
+    expect(stockUpdate.status).toBe(200);
+    expect(stockUpdate.body.data.product[stockField]).toBe(stockBefore + 5);
+
     const invalid = await agent.get('/api/admin/catalog/ordering?list=invalida');
     expect(invalid.status).toBe(422);
     expect(invalid.body.code).toBe('INVALID_ORDERING_LIST');
