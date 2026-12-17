@@ -121,6 +121,25 @@ const generateContent = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const ordering = asyncHandler(async (req, res) => {
+  const data = await productService.getProductOrdering(req.query.list);
+  res.json({ success: true, data });
+});
+
+const saveOrdering = asyncHandler(async (req, res) => {
+  const data = await productService.saveProductOrdering(req.body);
+
+  await logAudit({
+    req,
+    action: 'product.ordering',
+    moduleName: 'catalog',
+    entity: 'Product',
+    changes: { list: req.body.list, products: req.body.ids?.length || 0 },
+  });
+
+  res.json({ success: true, data });
+});
+
 const summary = asyncHandler(async (req, res) => {
   const data = await productService.getCatalogSummary();
   res.json({ success: true, data });
@@ -132,6 +151,8 @@ module.exports = {
   create,
   update,
   updateStock,
+  ordering,
+  saveOrdering,
   archive,
   duplicate,
   destroy,

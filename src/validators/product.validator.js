@@ -238,6 +238,14 @@ const bulkProductActionSchema = z
     }
   });
 
+const productOrderingSchema = z.object({
+  list: z.enum(['featured', 'offers', 'new', 'catalog']),
+  ids: z
+    .array(objectId)
+    .min(1, 'La lista no puede estar vacía')
+    .max(500, 'Máximo 500 productos por lista'),
+});
+
 const productGenerationSchema = z.object({
   name: z.string().trim().min(2, 'Ingresá el nombre del producto').max(180),
   sku: z.string().trim().max(60).optional().default(''),
@@ -256,6 +264,7 @@ const productGenerationSchema = z.object({
 
 module.exports = {
   productSchema,
+  productOrderingSchema,
   stockUpdateSchema,
   productGenerationSchema,
   bulkProductActionSchema,

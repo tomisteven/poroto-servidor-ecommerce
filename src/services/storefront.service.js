@@ -282,6 +282,9 @@ function buildProductPipeline(match, query) {
         availableStock: {
           $cond: [{ $eq: ['$type', 'bulk'] }, '$stockKg', '$stock'],
         },
+        catalogRank: {
+          $cond: [{ $gt: ['$catalogOrder', 0] }, '$catalogOrder', 999999],
+        },
       },
     },
   ];
@@ -308,12 +311,12 @@ function buildProductPipeline(match, query) {
   }
 
   const sortMap = {
-    relevance: { isFeatured: -1, order: 1, name: 1 },
+    relevance: { isFeatured: -1, catalogRank: 1, order: 1, name: 1 },
     recent: { createdAt: -1 },
     'price-asc': { effectivePrice: 1, name: 1 },
     'price-desc': { effectivePrice: -1, name: 1 },
     name: { name: 1 },
-    order: { order: 1, name: 1 },
+    order: { catalogRank: 1, order: 1, name: 1 },
   };
 
   return { pipeline, sort: sortMap[query.sort] || sortMap.order };
@@ -633,6 +636,39 @@ async function findHomeProducts(filter, { limit = 8, sort = 'order name', now = 
   return products.map((product) => serializeProduct(product, now));
 }
 
+async function findOrderedHomeProducts(
+  filter,
+  { limit = 8, orderField, tieSort = { order: 1, name: 1 }, now = new Date() } = {}
+) {
+  const ranked = await Product.aggregate([
+    { $match: { ...filter, subscriptionOnly: { $ne: true } } },
+    {
+      $addFields: {
+        manualRank: {
+          $cond: [{ $gt: [`$${orderField}`, 0] }, `$${orderField}`, 999999],
+        },
+      },
+    },
+    { $sort: { manualRank: 1, ...tieSort } },
+    { $limit: limit },
+    { $project: { _id: 1 } },
+  ]);
+
+  const ids = ranked.map((item) => item._id);
+  if (!ids.length) return [];
+
+  const documents = await Product.find({ _id: { $in: ids } })
+    .populate('category', 'name slug')
+    .populate('brand', 'name slug logo')
+    .populate('tags', 'name slug color')
+    .lean();
+  const byId = new Map(documents.map((document) => [document._id.toString(), document]));
+  return ids
+    .map((id) => byId.get(id.toString()))
+    .filter(Boolean)
+    .map((product) => serializeProduct(product, now));
+}
+
 function collectCategoryIds(category) {
   return [
     category.id,
@@ -775,8 +811,10 @@ async function getHome() {
 
     if (section.type === 'featuredProducts') {
       const limit = Math.min(Number(content.limit) || 8, 24);
-      let products = await findHomeProducts(availableProductsFilter({ isFeatured: true }), {
+      let products = await findOrderedHomeProducts(availableProductsFilter({ isFeatured: true }), {
         limit,
+        orderField: 'featuredOrder',
+        tieSort: { order: 1, name: 1 },
         now,
       });
       if (!products.length) {
@@ -799,7 +837,7 @@ async function getHome() {
 
     if (section.type === 'offers') {
       item.data = {
-        products: await findHomeProducts(
+        products: await findOrderedHomeProducts(
           {
             status: 'activo',
             type: 'unit',
@@ -812,16 +850,22 @@ async function getHome() {
               { $or: [{ offerEndsAt: null }, { offerEndsAt: { $gte: now } }] },
             ],
           },
-          { limit: Math.min(Number(content.limit) || 8, 24), now }
+          {
+            limit: Math.min(Number(content.limit) || 8, 24),
+            orderField: 'offersOrder',
+            tieSort: { order: 1, name: 1 },
+            now,
+          }
         ),
       };
     }
 
     if (section.type === 'newProducts') {
       item.data = {
-        products: await findHomeProducts(availableProductsFilter(), {
+        products: await findOrderedHomeProducts(availableProductsFilter(), {
           limit: Math.min(Number(content.limit) || 8, 24),
-          sort: '-createdAt',
+          orderField: 'newOrder',
+          tieSort: { createdAt: -1, name: 1 },
           now,
         }),
       };

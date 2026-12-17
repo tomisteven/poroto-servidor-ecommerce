@@ -94,6 +94,10 @@ const productSchema = new mongoose.Schema(
     // Producto creado para el club de suscripciones: no se vende suelto.
     subscriptionOnly: { type: Boolean, default: false, index: true },
     order: { type: Number, default: 0, min: 0 },
+    featuredOrder: { type: Number, default: 0, min: 0 },
+    offersOrder: { type: Number, default: 0, min: 0 },
+    newOrder: { type: Number, default: 0, min: 0 },
+    catalogOrder: { type: Number, default: 0, min: 0 },
     salesCount: { type: Number, default: 0, min: 0 },
 
     // Agrupa presentaciones del mismo alimento (bolsa cerrada + fraccionado).

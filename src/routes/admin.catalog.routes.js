@@ -10,6 +10,7 @@ const authorize = require('../middlewares/authorize');
 const { ROLES } = require('../config/constants');
 const {
   productSchema,
+  productOrderingSchema,
   stockUpdateSchema,
   productGenerationSchema,
   bulkProductActionSchema,
@@ -24,6 +25,13 @@ const router = express.Router();
 const editorOnly = authorize(ROLES.ADMIN, ROLES.EDITOR);
 
 router.get('/catalog/summary', productController.summary);
+router.get('/catalog/ordering', productController.ordering);
+router.patch(
+  '/catalog/ordering',
+  editorOnly,
+  validate(productOrderingSchema),
+  productController.saveOrdering
+);
 
 router.get('/products', productController.list);
 router.post(

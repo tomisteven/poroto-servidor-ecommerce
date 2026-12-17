@@ -515,6 +515,44 @@ describe('Sistema E2E', () => {
     expect(detail.body.data.order.statusHistory.length).toBeGreaterThan(1);
   });
 
+  test('ordena productos por lista desde el admin', async () => {
+    const agent = request.agent(app);
+    const login = await agent
+      .post('/api/auth/login')
+      .send({ email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+    expect(login.status).toBe(200);
+
+    const initial = await agent.get('/api/admin/catalog/ordering?list=catalog');
+    expect(initial.status).toBe(200);
+    const catalogItems = initial.body.data.items;
+    expect(catalogItems.length).toBeGreaterThan(1);
+
+    const reorderedIds = [
+      catalogItems[1].id,
+      catalogItems[0].id,
+      ...catalogItems.slice(2).map((item) => item.id),
+    ];
+    const save = await agent.patch('/api/admin/catalog/ordering').send({
+      list: 'catalog',
+      ids: reorderedIds,
+    });
+    expect(save.status).toBe(200);
+    expect(save.body.data.updated).toBe(reorderedIds.length);
+
+    const updated = await agent.get('/api/admin/catalog/ordering?list=catalog');
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.items[0].id).toBe(catalogItems[1].id);
+    expect(updated.body.data.items[1].id).toBe(catalogItems[0].id);
+
+    const featured = await agent.get('/api/admin/catalog/ordering?list=featured');
+    expect(featured.status).toBe(200);
+    expect(Array.isArray(featured.body.data.items)).toBe(true);
+
+    const invalid = await agent.get('/api/admin/catalog/ordering?list=invalida');
+    expect(invalid.status).toBe(422);
+    expect(invalid.body.code).toBe('INVALID_ORDERING_LIST');
+  });
+
   test('registra un pedido por WhatsApp sin email y aparece en el admin', async () => {
     const created = await request(app)
       .post('/api/storefront/orders')

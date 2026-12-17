@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const Category = require('../models/Category');
 const Brand = require('../models/Brand');
@@ -522,6 +523,188 @@ async function bulkUpdateProducts({ ids, action, categoryId, brandId, tagId, per
   };
 }
 
+const PRODUCT_ORDERING_LISTS = {
+  featured: {
+    label: 'Destacados',
+    description:
+      'Orden en la sección de productos destacados del home. Solo se muestran los productos activos, con stock y marcados como destacados.',
+    field: 'featuredOrder',
+    filter: {
+      isFeatured: true,
+      subscriptionOnly: { $ne: true },
+      status: { $ne: 'archivado' },
+    },
+  },
+  offers: {
+    label: 'Ofertas',
+    description:
+      'Orden en la sección de ofertas del home. Solo se muestran productos activos con oferta vigente y stock.',
+    field: 'offersOrder',
+  },
+  new: {
+    label: 'Novedades',
+    description:
+      'Orden para la sección de novedades del home. Los productos sin posición manual se ordenan por fecha de creación.',
+    field: 'newOrder',
+    filter: { status: 'activo', subscriptionOnly: { $ne: true } },
+  },
+  catalog: {
+    label: 'Catálogo',
+    description: 'Orden general del catálogo, las categorías y la búsqueda de la tienda.',
+    field: 'catalogOrder',
+    filter: { status: 'activo', subscriptionOnly: { $ne: true } },
+  },
+};
+
+function orderingFilter(list, now = new Date()) {
+  if (list === 'offers') {
+    return {
+      status: 'activo',
+      subscriptionOnly: { $ne: true },
+      type: PRODUCT_TYPES.UNIT,
+      offerPrice: { $ne: null },
+      price: { $gt: 0 },
+      $expr: { $lt: ['$offerPrice', '$price'] },
+      $and: [
+        { $or: [{ offerStartsAt: null }, { offerStartsAt: { $lte: now } }] },
+        { $or: [{ offerEndsAt: null }, { offerEndsAt: { $gte: now } }] },
+      ],
+    };
+  }
+  return PRODUCT_ORDERING_LISTS[list].filter;
+}
+
+function orderingAvailability(product, list) {
+  if (list === 'catalog') return { visible: true, hiddenReason: '' };
+  if (product.status !== 'activo') return { visible: false, hiddenReason: 'No está activo' };
+  if (product.subscriptionOnly) return { visible: false, hiddenReason: 'Solo suscripción' };
+  if (product.type === PRODUCT_TYPES.BULK) {
+    if (!(Number(product.pricePerKg) > 0)) return { visible: false, hiddenReason: 'Sin precio' };
+    if (!(Number(product.stockKg) > 0)) return { visible: false, hiddenReason: 'Sin stock' };
+    return { visible: true, hiddenReason: '' };
+  }
+  if (!(Number(product.price) > 0)) return { visible: false, hiddenReason: 'Sin precio' };
+  if (!(Number(product.stock) > 0)) return { visible: false, hiddenReason: 'Sin stock' };
+  return { visible: true, hiddenReason: '' };
+}
+
+function sortOrderingProducts(products, field, list) {
+  const rank = (value) => {
+    const number = Number(value);
+    return number > 0 ? number : Number.MAX_SAFE_INTEGER;
+  };
+  return [...products].sort((a, b) => {
+    const diff = rank(a[field]) - rank(b[field]);
+    if (diff) return diff;
+    if (list === 'new') {
+      const dateDiff =
+        new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      if (dateDiff) return dateDiff;
+    } else if (Number(a.order || 0) !== Number(b.order || 0)) {
+      return Number(a.order || 0) - Number(b.order || 0);
+    }
+    return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+  });
+}
+
+async function getProductOrdering(list = 'featured') {
+  const key = String(list || 'featured');
+  const config = PRODUCT_ORDERING_LISTS[key];
+  if (!config) {
+    throw new AppError('La lista para ordenar no es válida.', 422, 'INVALID_ORDERING_LIST');
+  }
+
+  const now = new Date();
+  const products = await Product.find(orderingFilter(key, now))
+    .select(
+      'name slug sku status type price pricePerKg offerPrice stock stockKg images isFeatured subscriptionOnly order featuredOrder offersOrder newOrder catalogOrder createdAt'
+    )
+    .lean();
+  const sorted = sortOrderingProducts(products, config.field, key);
+
+  const items = sorted.map((product, index) => {
+    const availability = orderingAvailability(product, key);
+    const image = product.images?.find((item) => item.isPrimary) || product.images?.[0] || null;
+    return {
+      id: product._id.toString(),
+      name: product.name,
+      slug: product.slug || '',
+      sku: product.sku || '',
+      status: product.status || '',
+      type: product.type || PRODUCT_TYPES.UNIT,
+      isFeatured: Boolean(product.isFeatured),
+      price: Number(product.price) || 0,
+      offerPrice: product.offerPrice == null ? null : Number(product.offerPrice),
+      pricePerKg: Number(product.pricePerKg) || 0,
+      stock: Number(product.stock) || 0,
+      stockKg: Number(product.stockKg) || 0,
+      image: image ? { url: image.url, alt: image.alt || product.name } : null,
+      visible: availability.visible,
+      hiddenReason: availability.hiddenReason,
+      order: Number(product[config.field]) || 0,
+      position: index + 1,
+    };
+  });
+
+  return {
+    list: key,
+    label: config.label,
+    description: config.description,
+    field: config.field,
+    total: items.length,
+    hiddenCount: items.filter((item) => !item.visible).length,
+    items,
+  };
+}
+
+async function saveProductOrdering({ list, ids } = {}) {
+  const key = String(list || '');
+  const config = PRODUCT_ORDERING_LISTS[key];
+  if (!config) {
+    throw new AppError('La lista para ordenar no es válida.', 422, 'INVALID_ORDERING_LIST');
+  }
+
+  const uniqueIds = [...new Set((Array.isArray(ids) ? ids : []).map((id) => String(id)))];
+  if (!uniqueIds.length) {
+    throw new AppError('No hay productos para ordenar.', 422, 'EMPTY_ORDERING_LIST');
+  }
+  if (uniqueIds.some((id) => !mongoose.isValidObjectId(id))) {
+    throw new AppError('Hay un producto inválido en la lista.', 422, 'INVALID_PRODUCT');
+  }
+
+  const now = new Date();
+  const eligible = await Product.find({
+    ...orderingFilter(key, now),
+    _id: { $in: uniqueIds },
+  })
+    .select('_id')
+    .lean();
+
+  if (eligible.length !== uniqueIds.length) {
+    throw new AppError(
+      'La lista cambió mientras ordenabas. Recargala e intentá de nuevo.',
+      409,
+      'ORDERING_STALE'
+    );
+  }
+
+  const operations = uniqueIds.map((id, index) => ({
+    updateOne: {
+      filter: { _id: new mongoose.Types.ObjectId(id) },
+      update: { $set: { [config.field]: index + 1 } },
+    },
+  }));
+  await Product.collection.bulkWrite(operations);
+
+  await revalidate(['home', 'products'], ['/', '/productos']);
+
+  return {
+    list: key,
+    field: config.field,
+    updated: uniqueIds.length,
+  };
+}
+
 async function getCatalogSummary() {
   const [productCounts, totalCategories, totalBrands, totalTags, totalMedia] = await Promise.all([
     Product.aggregate([
@@ -679,6 +862,8 @@ module.exports = {
   duplicateProduct,
   deleteProduct,
   bulkUpdateProducts,
+  getProductOrdering,
+  saveProductOrdering,
   getCatalogSummary,
   serializeProduct,
   buildFilter,
