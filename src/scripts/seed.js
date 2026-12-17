@@ -135,7 +135,7 @@ async function seed() {
         roundingGrams: 100,
       },
       seo: {
-        defaultTitle: 'Poroto Petshop | Petshop en Caballito, alimento y accesorios',
+        defaultTitle: 'Poroto Petshop | Alimento y accesorios en Caballito, CABA',
         titleTemplate: '%s | Poroto Petshop',
         defaultDescription:
           'Petshop en Caballito, CABA. Alimento para perros y gatos por kilo o en bolsa cerrada, piedras sanitarias, accesorios y suscripciones con envío a domicilio.',
@@ -529,7 +529,7 @@ Revisala en el panel: {{adminUrl}}`,
     title: 'Alimento de calidad',
     titleHighlight: 'para tu mejor amigo',
     subtitle: 'TODO PARA TU MASCOTA',
-    text: 'Bolsas cerradas y fraccionadas por Kg.',
+    text: 'Alimento de calidad para tu mejor amigo: bolsas cerradas o fraccionadas por Kg y Club de Suscripción mensual.',
     buttonText: 'Ver alimentos',
     link: '/productos',
     badgeText: 'CALIDAD POROTO',
