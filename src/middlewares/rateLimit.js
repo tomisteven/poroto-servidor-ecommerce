@@ -58,6 +58,17 @@ const chatLimiter = rateLimit({
   },
 });
 
+const trackingLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 150,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    ...message,
+    message: 'Hiciste muchas consultas seguidas de seguimiento. Esperá unos minutos y volvé a probar.',
+  },
+});
+
 module.exports = {
   apiLimiter,
   loginLimiter,
@@ -65,4 +76,5 @@ module.exports = {
   checkoutLimiter,
   uploadLimiter,
   chatLimiter,
+  trackingLimiter,
 };

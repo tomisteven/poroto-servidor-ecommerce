@@ -710,29 +710,115 @@ function buildInstructions(order, settings, shipping) {
   };
 }
 
-async function findOrderForCustomer({ orderNumber, email, user }) {
+function toPublicOrder(order) {
+  const json = typeof order?.toJSON === 'function' ? order.toJSON() : { ...(order || {}) };
+  delete json.internalNotes;
+  delete json.user;
+  delete json.__v;
+  if (json.payment) {
+    delete json.payment.preferenceId;
+    delete json.payment.receiptPublicId;
+    delete json.payment.confirmedBy;
+  }
+  if (json.customer) {
+    delete json.customer.phoneNormalized;
+    delete json.customer.dniNormalized;
+  }
+  if (Array.isArray(json.statusHistory)) {
+    json.statusHistory = json.statusHistory.map((entry) => {
+      const clean = { ...entry };
+      delete clean.by;
+      return clean;
+    });
+  }
+  return json;
+}
+
+function matchesPhoneVerification(customer = {}, rawValue = '') {
+  const digits = String(rawValue ?? '').replace(/\D/g, '');
+  if (!digits) return false;
+  const customerPhone = customer.phoneNormalized || normalizePhone(customer.phone);
+  const normalizedInput = normalizePhone(rawValue);
+  if (customerPhone && normalizedInput && customerPhone === normalizedInput) return true;
+  const rawCustomerPhone = String(customer.phone || '').replace(/\D/g, '');
+  return Boolean(rawCustomerPhone && rawCustomerPhone === digits);
+}
+
+function matchesOrderVerification(customer = {}, rawValue = '') {
+  const value = String(rawValue ?? '').trim();
+  if (!value) return false;
+
+  if (value.includes('@')) {
+    const email = normalizeEmail(value);
+    return Boolean(email && normalizeEmail(customer.email) === email);
+  }
+
+  if (matchesPhoneVerification(customer, value)) return true;
+
+  const dni = normalizeDni(value);
+  const customerDni = customer.dniNormalized || normalizeDni(customer.dni);
+  return Boolean(dni && customerDni && dni === customerDni);
+}
+
+async function findOrderForCustomer({
+  orderNumber,
+  email,
+  phone,
+  dni,
+  verification,
+  user,
+}) {
   const order = await Order.findOne({ orderNumber });
   if (!order) throw new AppError('El pedido no existe.', 404, 'ORDER_NOT_FOUND');
 
+  const verificationCandidates = [verification, email, phone, dni].filter(Boolean);
+  const verified = verificationCandidates.some((value) =>
+    matchesOrderVerification(order.customer, value)
+  );
   const isOwner =
     (user && order.user && String(order.user) === String(user._id)) ||
     (user && matchesCustomerIdentity(order.customer, user)) ||
-    (email && order.customer.email === String(email).toLowerCase().trim());
+    verified;
 
   if (!isOwner) {
-    throw new AppError('No podés ver este pedido.', 403, 'ORDER_FORBIDDEN');
+    throw new AppError(
+      'No pudimos verificar este pedido. Revisá el número de pedido y el email, teléfono o DNI con el que compraste.',
+      403,
+      'ORDER_FORBIDDEN'
+    );
   }
 
   return order;
 }
 
-async function getOrderForCustomer({ orderNumber, email, user }) {
-  const order = await findOrderForCustomer({ orderNumber, email, user });
-  return order.toJSON();
+async function getOrderForCustomer({ orderNumber, email, phone, dni, verification, user }) {
+  const order = await findOrderForCustomer({
+    orderNumber,
+    email,
+    phone,
+    dni,
+    verification,
+    user,
+  });
+  return toPublicOrder(order);
 }
 
-async function cancelOrderForCustomer({ orderNumber, email, user }) {
-  const order = await findOrderForCustomer({ orderNumber, email, user });
+async function cancelOrderForCustomer({
+  orderNumber,
+  email,
+  phone,
+  dni,
+  verification,
+  user,
+}) {
+  const order = await findOrderForCustomer({
+    orderNumber,
+    email,
+    phone,
+    dni,
+    verification,
+    user,
+  });
 
   if (order.status !== 'pendiente_pago' || order.paymentStatus === 'aprobado') {
     throw new AppError(
@@ -753,11 +839,26 @@ async function cancelOrderForCustomer({ orderNumber, email, user }) {
   await order.save();
 
   await sendStatusChange(order);
-  return order.toJSON();
+  return toPublicOrder(order);
 }
 
-async function uploadOrderReceipt({ orderNumber, email, user, file }) {
-  const order = await findOrderForCustomer({ orderNumber, email, user });
+async function uploadOrderReceipt({
+  orderNumber,
+  email,
+  phone,
+  dni,
+  verification,
+  user,
+  file,
+}) {
+  const order = await findOrderForCustomer({
+    orderNumber,
+    email,
+    phone,
+    dni,
+    verification,
+    user,
+  });
 
   if (['cancelado', 'reembolsado'].includes(order.status)) {
     throw new AppError(
@@ -800,7 +901,7 @@ async function uploadOrderReceipt({ orderNumber, email, user, file }) {
     cloudinary.destroy(previousPublicId).catch(() => {});
   }
 
-  return order.toJSON();
+  return toPublicOrder(order);
 }
 
 async function listCustomerOrders(user, query = {}) {
@@ -1053,6 +1154,7 @@ async function confirmPaymentByOrderNumber(orderNumber, paymentData = {}) {
 async function payOrderWithCard({
   orderNumber,
   email = '',
+  verification = '',
   user = null,
   paymentData = {},
   notificationUrl = '',
@@ -1065,7 +1167,7 @@ async function payOrderWithCard({
     );
   }
 
-  const order = await findOrderForCustomer({ orderNumber, email, user });
+  const order = await findOrderForCustomer({ orderNumber, email, verification, user });
   if (order.paymentMethod !== 'mercadopago') {
     throw new AppError(
       'Este pedido no se paga con Mercado Pago.',
@@ -1077,7 +1179,7 @@ async function payOrderWithCard({
     return {
       status: 'approved',
       alreadyPaid: true,
-      order: order.toJSON(),
+      order: toPublicOrder(order),
     };
   }
   if (order.status !== 'pendiente_pago') {
@@ -1103,7 +1205,7 @@ async function payOrderWithCard({
       status === 'approved' ? 'approved' : MP_REJECTED_STATUSES.has(status) ? 'rejected' : 'pending',
     statusDetail: payment?.status_detail || '',
     paymentId: payment?.id ? String(payment.id) : '',
-    order: updated,
+    order: toPublicOrder(updated),
   };
 }
 

@@ -145,7 +145,467 @@ function buildOrderUrl(order, siteUrl = '') {
   const orderNumber = encodeURIComponent(order?.orderNumber || '');
   const email = String(order?.customer?.email || '').trim();
   const query = email ? `?email=${encodeURIComponent(email)}` : '';
-  return `${base}/pedido/${orderNumber}${query}`;
+  return `${base}/seguimiento/${orderNumber}${query}`;
+}
+
+const ORDER_PAYMENT_LABELS = {
+  mercadopago: 'Mercado Pago',
+  transferencia: 'Transferencia bancaria',
+  efectivo: 'Efectivo al retirar',
+  whatsapp: 'A coordinar por WhatsApp',
+};
+
+const PAYMENT_FAILED_META = {
+  code: 'rechazado',
+  label: 'Pago rechazado',
+  labelLower: 'rechazado',
+  title: 'No pudimos procesar tu pago',
+  message:
+    'Mercado Pago no aprobó el pago. El pedido no fue confirmado como venta; podés reintentar cuando quieras.',
+  tone: { bg: '#fdeeee', border: '#efc1c1', text: '#991b1b' },
+};
+
+function formatDateTimeAr(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+function businessAddressText(settings = {}) {
+  const business = settings?.business || {};
+  return [
+    business.address,
+    [business.city, business.province].filter(Boolean).join(', '),
+    business.postalCode ? `CP ${business.postalCode}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+function businessHoursList(settings = {}) {
+  return (Array.isArray(settings?.business?.hours) ? settings.business.hours : [])
+    .filter((entry) => entry && !entry.closed && entry.open && entry.close)
+    .map((entry) => `${entry.day || ''} de ${entry.open} a ${entry.close} h`.trim());
+}
+
+function orderShippingAddressText(order) {
+  const address = order?.shipping?.address || {};
+  return [
+    [address.street, address.number].filter(Boolean).join(' '),
+    address.floor,
+    address.city,
+    address.province,
+    address.postalCode ? `CP ${address.postalCode}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+function orderItemDetail(item = {}) {
+  const name = item.name || 'Producto';
+  const variant = item.variantLabel ? ` (${item.variantLabel})` : '';
+  if (item.type === 'bulk') {
+    return `${formatKg(item.kg)} kg de ${name}${variant}`;
+  }
+  const quantity = Number(item.quantity) || 1;
+  if (quantity > 1 && Number(item.unitPrice) > 0) {
+    return `${quantity} × ${name}${variant} (${formatMoney(item.unitPrice)} c/u)`;
+  }
+  return `${quantity} × ${name}${variant}`;
+}
+
+function infoLine(text, html = '') {
+  return { text, html: html || escapeHtml(text) };
+}
+
+function renderInfoCard(title, lines = []) {
+  if (!lines.length) return '';
+  return `<div style="margin:16px 0 0;padding:16px 18px;border-radius:14px;background:#f8fafc;border:1px solid #e7edf3;font-family:${EMAIL_FONT};font-size:14px;line-height:1.6;color:${EMAIL_BODY};">
+    <p style="margin:0 0 6px;font-family:${EMAIL_FONT};font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#a84300;">${escapeHtml(title)}</p>
+    ${lines
+      .map(
+        (line) =>
+          `<p style="margin:4px 0;font-family:${EMAIL_FONT};font-size:14px;line-height:1.6;color:${EMAIL_BODY};">${line.html}</p>`
+      )
+      .join('')}
+  </div>`;
+}
+
+function buildStatusBoxHtml(meta) {
+  return `<div style="margin:0 0 20px;padding:16px 18px;border-radius:14px;background:${meta.tone.bg};border:1px solid ${meta.tone.border};font-family:${EMAIL_FONT};font-size:15px;line-height:1.55;color:${meta.tone.text};">
+    <strong style="display:block;margin-bottom:3px;font-size:12px;letter-spacing:0.1em;text-transform:uppercase;">${escapeHtml(meta.label)}</strong>
+    ${escapeHtml(meta.message)}
+  </div>`;
+}
+
+function buildNoticeHtml(title, text) {
+  return `<div style="margin:0 0 18px;padding:14px 18px;border-radius:14px;background:#fff7e8;border:1px solid #f4ddb3;font-family:${EMAIL_FONT};font-size:14px;line-height:1.6;color:#7a4300;">
+    <strong style="display:block;color:${EMAIL_INK};margin-bottom:2px;">${escapeHtml(title)}</strong>
+    ${escapeHtml(text)}
+  </div>`;
+}
+
+function buildProductsSectionHtml(order) {
+  const items = Array.isArray(order?.items) ? order.items : [];
+  if (!items.length) return '';
+
+  const itemRows = items
+    .map(
+      (item) => `<tr>
+        <td style="padding:10px 0;border-bottom:1px solid #eef1f4;font-family:${EMAIL_FONT};font-size:14px;line-height:1.45;color:${EMAIL_INK};">${escapeHtml(orderItemDetail(item))}</td>
+        <td align="right" style="padding:10px 0 10px 12px;border-bottom:1px solid #eef1f4;font-family:${EMAIL_FONT};font-size:14px;font-weight:700;color:${EMAIL_INK};white-space:nowrap;vertical-align:top;">${escapeHtml(formatMoney(item.subtotal))}</td>
+      </tr>`
+    )
+    .join('');
+
+  const totalsRows = [];
+  totalsRows.push(renderSummaryRow('Subtotal', escapeHtml(formatMoney(order.totals?.subtotal))));
+  if (Number(order.totals?.discount) > 0) {
+    const discountLabel = order.coupon?.code
+      ? `Descuento (${order.coupon.code})`
+      : 'Descuento';
+    totalsRows.push(
+      renderSummaryRow(discountLabel, `-${escapeHtml(formatMoney(order.totals.discount))}`)
+    );
+  }
+  const shippingCost = Number(order.totals?.shipping ?? order.shipping?.cost ?? 0);
+  const shippingText =
+    order.deliveryMethod === 'pickup' || shippingCost <= 0
+      ? 'Sin costo'
+      : formatMoney(shippingCost);
+  totalsRows.push(renderSummaryRow('Envío', escapeHtml(shippingText)));
+  totalsRows.push(`<tr>
+    <td style="padding:11px 0 2px;border-top:1px solid #dfe6ee;font-family:${EMAIL_FONT};font-size:15px;font-weight:800;color:${EMAIL_INK};">Total</td>
+    <td align="right" style="padding:11px 0 2px;border-top:1px solid #dfe6ee;font-family:${EMAIL_FONT};font-size:17px;font-weight:800;color:${EMAIL_INK};">${escapeHtml(formatMoney(order.totals?.total))}</td>
+  </tr>`);
+
+  return `<p style="margin:22px 0 8px;font-family:${EMAIL_FONT};font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#a84300;">Productos</p>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f8fafc;border:1px solid #e7edf3;border-radius:14px;border-collapse:separate;">
+    <tr>
+      <td style="padding:8px 18px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${itemRows}${totalsRows.join('')}</table>
+      </td>
+    </tr>
+  </table>`;
+}
+
+function buildDeliveryInfoLines(order, settings = {}) {
+  const lines = [];
+  const hours = businessHoursList(settings);
+  if (order?.deliveryMethod === 'pickup') {
+    lines.push(infoLine('Retiro en el local', '<strong>Retiro en el local</strong>'));
+    const address = businessAddressText(settings);
+    if (address) lines.push(infoLine(address));
+    if (hours.length) lines.push(infoLine(`Horarios: ${hours.join(' · ')}`));
+    lines.push(infoLine('Te avisamos por email cuando esté listo para retirar.'));
+  } else {
+    lines.push(infoLine('Envío a domicilio', '<strong>Envío a domicilio</strong>'));
+    const address = orderShippingAddressText(order);
+    if (address) lines.push(infoLine(address));
+    if (order?.shipping?.zoneLabel) lines.push(infoLine(`Zona: ${order.shipping.zoneLabel}`));
+    if (order?.shipping?.address?.references) {
+      lines.push(infoLine(`Referencias: ${order.shipping.address.references}`));
+    }
+    if (settings?.shipping?.estimatedDeliveryText) {
+      lines.push(infoLine(`Plazo estimado: ${settings.shipping.estimatedDeliveryText}`));
+    }
+    const shippingCost = Number(order?.shipping?.cost ?? order?.totals?.shipping ?? 0);
+    const shippingText =
+      order?.shipping?.freeShippingApplied || shippingCost <= 0
+        ? 'Sin costo'
+        : formatMoney(shippingCost);
+    lines.push(infoLine(`Costo de envío: ${shippingText}`));
+  }
+  if (order?.notes) lines.push(infoLine(`Notas: ${order.notes}`));
+  return lines;
+}
+
+function buildPaymentInfoLines(order, settings = {}) {
+  const lines = [];
+  const method = order?.paymentMethod;
+  const approved = order?.paymentStatus === 'aprobado';
+  const total = formatMoney(order?.totals?.total);
+  const methodLabel = ORDER_PAYMENT_LABELS[method] || method || 'A coordinar';
+  lines.push(
+    infoLine(`Medio de pago: ${methodLabel}`, `<strong>Medio de pago:</strong> ${escapeHtml(methodLabel)}`)
+  );
+
+  if (approved) {
+    lines.push(
+      infoLine('Estado del pago: Aprobado', '<strong>Estado del pago:</strong> Aprobado')
+    );
+    if (order?.payment?.approvedAt) {
+      lines.push(infoLine(`Acreditado el ${formatDateTimeAr(order.payment.approvedAt)}`));
+    }
+    return lines;
+  }
+
+  if (method === 'transferencia') {
+    const bank = settings?.payments?.bank || {};
+    lines.push(infoLine(`Monto a transferir: ${total}`, `<strong>Monto a transferir:</strong> ${escapeHtml(total)}`));
+    if (bank.alias) {
+      lines.push(infoLine(`Alias: ${bank.alias}`, `<strong>Alias:</strong> ${escapeHtml(bank.alias)}`));
+    }
+    if (bank.cbu) {
+      lines.push(infoLine(`CBU: ${bank.cbu}`, `<strong>CBU:</strong> ${escapeHtml(bank.cbu)}`));
+    }
+    if (bank.accountHolder) {
+      lines.push(
+        infoLine(
+          `Titular: ${bank.accountHolder}`,
+          `<strong>Titular:</strong> ${escapeHtml(bank.accountHolder)}`
+        )
+      );
+    }
+    const instructions =
+      settings?.payments?.transferInstructions ||
+      'Transferí el monto exacto y enviá el comprobante para confirmar tu pedido.';
+    lines.push(infoLine(instructions));
+    lines.push(infoLine('Podés subir el comprobante desde el seguimiento del pedido para que lo revisemos.'));
+    return lines;
+  }
+
+  if (method === 'efectivo') {
+    const reservationHours = Number(settings?.payments?.cashReservationHours) || 24;
+    lines.push(infoLine(`Monto a abonar: ${total}`, `<strong>Monto a abonar:</strong> ${escapeHtml(total)}`));
+    lines.push(
+      infoLine(
+        `Reservamos tu pedido por ${reservationHours} horas. Abonás en efectivo al retirarlo en el local.`
+      )
+    );
+    if (order?.expiresAt) {
+      lines.push(infoLine(`Reserva válida hasta el ${formatDateTimeAr(order.expiresAt)}.`));
+    }
+    return lines;
+  }
+
+  if (method === 'whatsapp') {
+    const digits = digitsOnly(settings?.business?.whatsapp || settings?.business?.phone || '');
+    lines.push(infoLine(`Total: ${total}`, `<strong>Total:</strong> ${escapeHtml(total)}`));
+    lines.push(
+      infoLine(
+        'Coordinamos el pago y la entrega por WhatsApp. El pedido queda confirmado cuando lo respondemos.'
+      )
+    );
+    if (digits) {
+      const waText = encodeURIComponent(
+        `Hola! Quiero coordinar el pedido ${order?.orderNumber || ''} por ${total}.`
+      );
+      lines.push(
+        infoLine(
+          'Escribinos por WhatsApp para coordinar el pago y la entrega.',
+          `Escribinos por <a href="https://wa.me/${digits}?text=${waText}" style="color:#8a4300;font-weight:700;text-decoration:underline;">WhatsApp</a> para coordinar el pago y la entrega.`
+        )
+      );
+    }
+    return lines;
+  }
+
+  lines.push(infoLine(`Total: ${total}`, `<strong>Total:</strong> ${escapeHtml(total)}`));
+  if (order?.paymentStatus === 'rechazado') {
+    lines.push(
+      infoLine(
+        'El último intento de pago fue rechazado por Mercado Pago. El pedido no fue confirmado como venta.'
+      )
+    );
+    lines.push(infoLine('Podés reintentar el pago o escribirnos por WhatsApp para ayudarte.'));
+  } else if (order?.status && order.status !== 'pendiente_pago') {
+    lines.push(
+      infoLine('Podés ver el estado actualizado del pago en el seguimiento del pedido.')
+    );
+  } else {
+    lines.push(
+      infoLine(
+        'Estamos esperando la confirmación de Mercado Pago. Si ya pagaste, lo verificamos automáticamente.'
+      )
+    );
+  }
+  return lines;
+}
+
+function buildTrackingCalloutHtml(trackingUrl) {
+  return `<div style="margin:20px 0 0;padding:16px 18px;border-radius:14px;background:#fff7e8;border:1px solid #f4ddb3;font-family:${EMAIL_FONT};font-size:14px;line-height:1.6;color:#7a4300;">
+    <strong style="display:block;font-size:14px;color:${EMAIL_INK};margin-bottom:3px;">Seguí tu pedido en tiempo real</strong>
+    <span style="display:block;">Desde el seguimiento ves el estado actualizado, el historial con fechas, tus productos, el pago y la entrega. No necesitás crear una cuenta.</span>
+    <span style="display:block;margin-top:8px;word-break:break-all;"><a href="${escapeHtml(trackingUrl)}" style="color:#8a4300;font-weight:700;text-decoration:underline;">${escapeHtml(trackingUrl)}</a></span>
+  </div>`;
+}
+
+function buildHelpHtml(order, settings = {}) {
+  const digits = digitsOnly(settings?.business?.whatsapp || settings?.business?.phone || '');
+  const phone = settings?.business?.phone || '';
+  const email = settings?.business?.email || '';
+  const bits = [];
+  if (digits) {
+    const waText = encodeURIComponent(
+      `Hola! Tengo una consulta por el pedido ${order?.orderNumber || ''}.`
+    );
+    bits.push(
+      `<a href="https://wa.me/${digits}?text=${waText}" style="color:#8a4300;font-weight:700;text-decoration:underline;">WhatsApp</a>`
+    );
+  }
+  if (phone) {
+    bits.push(
+      `<a href="tel:${escapeHtml(String(phone).replace(/[^\d+]/g, ''))}" style="color:#8a4300;font-weight:700;text-decoration:underline;">${escapeHtml(phone)}</a>`
+    );
+  }
+  if (email) {
+    bits.push(
+      `<a href="mailto:${escapeHtml(email)}" style="color:#8a4300;font-weight:700;text-decoration:underline;">${escapeHtml(email)}</a>`
+    );
+  }
+  return `<div style="margin:18px 0 0;padding:14px 18px;border-radius:14px;background:#fffaf1;border:1px solid #f0e4cf;font-family:${EMAIL_FONT};font-size:14px;line-height:1.6;color:${EMAIL_BODY};">
+    <strong style="color:${EMAIL_INK};">¿Necesitás ayuda con tu pedido?</strong><br>
+    ${bits.length ? `Escribinos y te respondemos a la brevedad: ${bits.join(' · ')}.` : 'Respondé este correo y te ayudamos.'}
+  </div>`;
+}
+
+function getConfirmationMeta(order) {
+  const meta = getOrderStatusMeta(order?.status);
+  if (meta.code !== 'pendiente_pago') return meta;
+  if (order?.paymentMethod === 'transferencia') {
+    return {
+      ...meta,
+      title: 'Recibimos tu pedido',
+      message:
+        'Estamos esperando la transferencia. Podés subir el comprobante desde el seguimiento del pedido.',
+    };
+  }
+  if (order?.paymentMethod === 'efectivo') {
+    return {
+      ...meta,
+      title: 'Recibimos tu pedido',
+      message: 'Reservamos tu pedido. Abonás en efectivo al retirarlo en el local.',
+    };
+  }
+  if (order?.paymentMethod === 'whatsapp') {
+    return {
+      ...meta,
+      title: 'Recibimos tu pedido',
+      message:
+        'Coordinamos el pago y la entrega por WhatsApp. El pedido queda confirmado cuando lo respondemos.',
+    };
+  }
+  return { ...meta, title: 'Recibimos tu pedido' };
+}
+
+function buildCustomerOrderEmail({
+  order,
+  settings = {},
+  theme = {},
+  template = null,
+  siteUrl = '',
+  subjectFallback = '',
+  bodyFallback = '',
+  meta = getOrderStatusMeta(order?.status),
+  heading = meta.title,
+  ctaLabel = 'Seguir mi pedido',
+  preheader = '',
+  extraNoticeHtml = '',
+  extraNoticeText = '',
+  trackingUrl = buildOrderUrl(order, siteUrl),
+}) {
+  const orderNumber = order?.orderNumber || '';
+  const customerName =
+    [order?.customer?.firstName, order?.customer?.lastName].filter(Boolean).join(' ').trim() ||
+    'hola';
+  const total = formatMoney(order?.totals?.total);
+  const paymentText =
+    ORDER_PAYMENT_LABELS[order?.paymentMethod] || order?.paymentMethod || 'A coordinar';
+  const deliveryText =
+    order?.deliveryMethod === 'pickup'
+      ? 'Retiro en el local'
+      : order?.deliveryMethod === 'delivery'
+        ? 'Envío a domicilio'
+        : 'A coordinar';
+  const variables = {
+    orderNumber,
+    customerName,
+    total,
+    status: meta.labelLower,
+    statusLabel: meta.label,
+    statusCode: meta.code,
+    statusMessage: meta.message,
+    paymentMethod: paymentText,
+    deliveryMethod: deliveryText,
+    orderUrl: trackingUrl,
+    trackingUrl,
+  };
+  const subject = renderString(template?.subject || subjectFallback, variables);
+  const fallbackBody =
+    bodyFallback ||
+    'Hola {{customerName}}, actualizamos el estado de tu pedido {{orderNumber}}: {{status}}.';
+  const body = renderString(template?.body || fallbackBody, variables);
+  const createdAt = formatDateTimeAr(order?.createdAt);
+
+  const summaryRows = [
+    renderSummaryRow('Pedido', escapeHtml(orderNumber)),
+    ...(createdAt ? [renderSummaryRow('Fecha', escapeHtml(createdAt))] : []),
+    renderSummaryRow('Estado', renderStatusBadge(meta)),
+    renderSummaryRow('Pago', escapeHtml(paymentText)),
+    renderSummaryRow('Entrega', escapeHtml(deliveryText), true),
+  ].join('');
+
+  const deliveryLines = buildDeliveryInfoLines(order, settings);
+  const paymentLines = buildPaymentInfoLines(order, settings);
+
+  const contentHtml = `
+    <p style="margin:0 0 6px;font-family:${EMAIL_FONT};font-size:12px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#a84300;">Pedido ${escapeHtml(orderNumber)}</p>
+    <h1 class="email-title" style="margin:0 0 14px;font-family:${EMAIL_FONT};font-size:26px;line-height:1.22;font-weight:800;color:${EMAIL_INK};letter-spacing:-0.02em;">${escapeHtml(heading)}</h1>
+    ${renderTextBody(body)}
+    ${buildStatusBoxHtml(meta)}
+    ${extraNoticeHtml}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f8fafc;border:1px solid #e7edf3;border-radius:14px;border-collapse:separate;">
+      <tr>
+        <td style="padding:8px 18px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${summaryRows}</table>
+        </td>
+      </tr>
+    </table>
+    ${buildProductsSectionHtml(order)}
+    ${renderInfoCard('Entrega', deliveryLines)}
+    ${renderInfoCard('Pago', paymentLines)}
+    ${buildTrackingCalloutHtml(trackingUrl)}
+    ${buildHelpHtml(order, settings)}`;
+
+  const html = wrapHtml(contentHtml, settings, theme, {
+    preheader: preheader || `${meta.label}: ${meta.message}`,
+    cta: { label: ctaLabel, url: trackingUrl },
+    siteUrl,
+  });
+
+  const itemTextLines = (Array.isArray(order?.items) ? order.items : []).map(
+    (item) => `• ${orderItemDetail(item)} — ${formatMoney(item.subtotal)}`
+  );
+  const text = [
+    `Pedido ${orderNumber}`,
+    heading,
+    '',
+    body,
+    '',
+    `${meta.label}: ${meta.message}`,
+    ...(extraNoticeText ? ['', extraNoticeText] : []),
+    '',
+    `Estado: ${meta.label}`,
+    `Pago: ${paymentText}`,
+    `Entrega: ${deliveryText}`,
+    `Total: ${total}`,
+    ...(itemTextLines.length ? ['', 'Productos:', ...itemTextLines] : []),
+    '',
+    `Entrega: ${deliveryLines.map((line) => line.text).join(' | ')}`,
+    `Pago: ${paymentLines.map((line) => line.text).join(' | ')}`,
+    '',
+    `Seguí tu pedido en tiempo real: ${trackingUrl}`,
+  ].join('\n');
+
+  return { to: order?.customer?.email || '', subject, html, text, variables, meta, trackingUrl };
 }
 
 function wrapHtml(bodyHtml, settings, theme, { preheader = '', cta = null, siteUrl = '' } = {}) {
@@ -322,86 +782,28 @@ function renderStatusBadge(meta) {
 
 function buildStatusChangeEmail({ order, settings = {}, theme = {}, template = null, siteUrl = '' }) {
   const meta = getOrderStatusMeta(order?.status);
-  const orderNumber = order?.orderNumber || '';
-  const customerName =
-    [order?.customer?.firstName, order?.customer?.lastName].filter(Boolean).join(' ').trim() ||
-    'hola';
-  const total = formatMoney(order?.totals?.total);
-  const paymentText =
-    ORDER_PAYMENT_LABELS[order?.paymentMethod] || order?.paymentMethod || 'A coordinar';
-  const deliveryText =
-    order?.deliveryMethod === 'pickup'
-      ? 'Retiro en el local'
-      : order?.deliveryMethod === 'delivery'
-        ? 'Envío a domicilio'
-        : 'A coordinar';
-  const variables = {
-    orderNumber,
-    customerName,
-    status: meta.labelLower,
-    statusLabel: meta.label,
-    statusCode: meta.code,
-    statusMessage: meta.message,
-    total,
-    paymentMethod: paymentText,
-    deliveryMethod: deliveryText,
-  };
-  const subject = renderString(
-    template?.subject || `Tu pedido ${orderNumber} está ${meta.labelLower}`,
-    variables
-  );
-  const body = renderString(
-    template?.body ||
-      `Hola ${customerName}, actualizamos el estado de tu pedido ${orderNumber}: ${meta.labelLower}.`,
-    variables
-  );
-  const cta = { label: 'Ver seguimiento del pedido', url: buildOrderUrl(order, siteUrl) };
-  const summaryRows = [
-    renderSummaryRow('Pedido', escapeHtml(orderNumber)),
-    renderSummaryRow('Estado', renderStatusBadge(meta)),
-    renderSummaryRow('Total', escapeHtml(total)),
-    renderSummaryRow('Entrega', escapeHtml(deliveryText)),
-    renderSummaryRow('Medio de pago', escapeHtml(paymentText), true),
-  ].join('');
-
-  const contentHtml = `
-    <p style="margin:0 0 6px;font-family:${EMAIL_FONT};font-size:12px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#a84300;">Pedido ${escapeHtml(orderNumber)}</p>
-    <h1 class="email-title" style="margin:0 0 14px;font-family:${EMAIL_FONT};font-size:26px;line-height:1.22;font-weight:800;color:${EMAIL_INK};letter-spacing:-0.02em;">${escapeHtml(meta.title)}</h1>
-    <p style="margin:0 0 16px;font-family:${EMAIL_FONT};font-size:16px;line-height:1.6;color:${EMAIL_BODY};">${escapeHtml(body)}</p>
-    <div style="margin:0 0 20px;padding:16px 18px;border-radius:14px;background:${meta.tone.bg};border:1px solid ${meta.tone.border};font-family:${EMAIL_FONT};font-size:15px;line-height:1.55;color:${meta.tone.text};">
-      <strong style="display:block;margin-bottom:3px;font-size:12px;letter-spacing:0.1em;text-transform:uppercase;">${escapeHtml(meta.label)}</strong>
-      ${escapeHtml(meta.message)}
-    </div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f8fafc;border:1px solid #e7edf3;border-radius:14px;border-collapse:separate;">
-      <tr>
-        <td style="padding:8px 18px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${summaryRows}</table>
-        </td>
-      </tr>
-    </table>`;
-
-  const html = wrapHtml(contentHtml, settings, theme, {
-    preheader: `${meta.label}: ${meta.message}`,
-    cta,
+  const history = Array.isArray(order?.statusHistory) ? order.statusHistory : [];
+  const lastEntry = history[history.length - 1];
+  const publicNote =
+    lastEntry && lastEntry.status === order?.status && lastEntry.by && String(lastEntry.note || '').trim()
+      ? String(lastEntry.note).trim()
+      : '';
+  return buildCustomerOrderEmail({
+    order,
+    settings,
+    theme,
+    template,
     siteUrl,
+    subjectFallback: 'Tu pedido {{orderNumber}} está {{status}}',
+    bodyFallback:
+      'Hola {{customerName}}, actualizamos el estado de tu pedido {{orderNumber}}: {{status}}.',
+    meta,
+    heading: meta.title,
+    preheader: `${meta.label}: ${meta.message}`,
+    ctaLabel: 'Seguir mi pedido',
+    extraNoticeHtml: publicNote ? buildNoticeHtml('Nota de Poroto Petshop', publicNote) : '',
+    extraNoticeText: publicNote ? `Nota de Poroto Petshop: ${publicNote}` : '',
   });
-  const text = [
-    `Pedido ${orderNumber}`,
-    meta.title,
-    '',
-    body,
-    '',
-    meta.message,
-    '',
-    `Estado: ${meta.label}`,
-    `Total: ${total}`,
-    `Entrega: ${deliveryText}`,
-    `Medio de pago: ${paymentText}`,
-    '',
-    `Ver seguimiento: ${cta.url}`,
-  ].join('\n');
-
-  return { to: order?.customer?.email || '', subject, html, text, variables, meta };
 }
 
 async function sendWithResend({ to, subject, html, text }) {
@@ -507,38 +909,34 @@ async function sendTemplateEmail({
   return sendMail({ to, subject, html, text: body });
 }
 
-async function sendOrderConfirmation(order) {
-  const customerName =
-    `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() || 'hola';
-  const total = formatMoney(order.totals?.total);
-  const orderUrl = buildOrderUrl(order);
-  const variables = {
-    orderNumber: order.orderNumber,
-    customerName,
-    total,
-    status: getOrderStatusMeta(order.status).labelLower,
-    paymentMethod: order.paymentMethod,
-    deliveryMethod: order.deliveryMethod,
-    orderUrl,
-  };
-
-  return sendTemplateEmail({
-    key: 'order_confirmation',
-    to: order.customer?.email,
-    variables,
-    fallbackSubject: `Recibimos tu pedido ${order.orderNumber}`,
-    fallbackBody: `Hola ${customerName}, recibimos tu pedido por ${total}. Te avisamos cuando esté listo.`,
-    preheader: `Recibimos tu pedido ${order.orderNumber}. Total: ${total}.`,
-    cta: { label: 'Ver mi pedido', url: orderUrl },
+function buildOrderConfirmationEmail({ order, settings = {}, theme = {}, template = null, siteUrl = '' }) {
+  const meta = getConfirmationMeta(order);
+  return buildCustomerOrderEmail({
+    order,
+    settings,
+    theme,
+    template,
+    siteUrl,
+    subjectFallback: 'Recibimos tu pedido {{orderNumber}}',
+    bodyFallback:
+      'Hola {{customerName}}, recibimos tu pedido {{orderNumber}} por {{total}}. Ya podés seguirlo en tiempo real desde el link de abajo.',
+    meta,
+    heading: 'Recibimos tu pedido',
+    preheader: `Recibimos tu pedido ${order?.orderNumber || ''}. Total: ${formatMoney(order?.totals?.total)}.`,
+    ctaLabel: 'Seguir mi pedido',
   });
 }
 
-const ORDER_PAYMENT_LABELS = {
-  mercadopago: 'Mercado Pago',
-  transferencia: 'Transferencia bancaria',
-  efectivo: 'Efectivo al retirar',
-  whatsapp: 'A coordinar por WhatsApp',
-};
+async function sendOrderConfirmation(order) {
+  const { settings, theme, template } = await getTemplate('order_confirmation');
+  const built = buildOrderConfirmationEmail({ order, settings, theme, template });
+  return sendMail({
+    to: built.to,
+    subject: built.subject,
+    html: built.html,
+    text: built.text,
+  });
+}
 
 const ADMIN_NEW_ORDER_FALLBACK_SUBJECT = 'NUEVO PEDIDO N° {{orderNumber}} — {{total}}';
 const ADMIN_NEW_ORDER_FALLBACK_BODY = `Nuevo pedido {{orderNumber}} por {{total}}.
@@ -776,28 +1174,6 @@ async function sendNewSubscriptionNotification(subscription, { settings = null, 
   });
 }
 
-async function sendPaymentReceived(order) {
-  const customerName =
-    `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() || 'hola';
-  const total = formatMoney(order.totals?.total);
-  const orderUrl = buildOrderUrl(order);
-  return sendTemplateEmail({
-    key: 'payment_received',
-    to: order.customer?.email,
-    variables: {
-      orderNumber: order.orderNumber,
-      customerName,
-      status: getOrderStatusMeta(order.status).labelLower,
-      total,
-      orderUrl,
-    },
-    fallbackSubject: `Pago confirmado del pedido ${order.orderNumber}`,
-    fallbackBody: `Hola ${customerName}, confirmamos el pago de tu pedido ${order.orderNumber} por ${total}.`,
-    preheader: `Pago confirmado del pedido ${order.orderNumber}. Total: ${total}.`,
-    cta: { label: 'Ver mi pedido', url: orderUrl },
-  });
-}
-
 const MP_REJECTION_REASONS = {
   cc_rejected_insufficient_amount: 'Fondos insuficientes',
   cc_rejected_bad_filled_security_code: 'Código de seguridad inválido',
@@ -820,26 +1196,68 @@ function paymentRejectionReason(paymentData = {}) {
   return MP_REJECTION_REASONS[detail] || 'Pago rechazado por Mercado Pago';
 }
 
-async function sendPaymentFailed(order, { paymentData = {} } = {}) {
-  const customerName =
-    `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() || 'hola';
-  const total = formatMoney(order.totals?.total);
-  const orderUrl = buildOrderUrl(order);
+function buildPaymentReceivedEmail({ order, settings = {}, theme = {}, template = null, siteUrl = '' }) {
+  const meta = getOrderStatusMeta('pagado');
+  return buildCustomerOrderEmail({
+    order,
+    settings,
+    theme,
+    template,
+    siteUrl,
+    subjectFallback: 'Pago confirmado del pedido {{orderNumber}}',
+    bodyFallback:
+      'Hola {{customerName}}, confirmamos el pago de tu pedido {{orderNumber}} por {{total}}. Ya estamos preparando tu pedido; podés seguirlo en tiempo real desde el link de abajo.',
+    meta,
+    heading: meta.title,
+    preheader: `Pago confirmado del pedido ${order?.orderNumber || ''}. Total: ${formatMoney(order?.totals?.total)}.`,
+    ctaLabel: 'Seguir mi pedido',
+  });
+}
+
+async function sendPaymentReceived(order) {
+  const { settings, theme, template } = await getTemplate('payment_received');
+  const built = buildPaymentReceivedEmail({ order, settings, theme, template });
+  return sendMail({
+    to: built.to,
+    subject: built.subject,
+    html: built.html,
+    text: built.text,
+  });
+}
+
+function buildPaymentFailedEmail({
+  order,
+  settings = {},
+  theme = {},
+  template = null,
+  siteUrl = '',
+  paymentData = {},
+}) {
   const reason = paymentRejectionReason(paymentData);
-  return sendTemplateEmail({
-    key: 'payment_failed',
-    to: order.customer?.email,
-    variables: {
-      orderNumber: order.orderNumber,
-      customerName,
-      total,
-      reason,
-      orderUrl,
-    },
-    fallbackSubject: `No pudimos procesar el pago de tu pedido ${order.orderNumber}`,
-    fallbackBody: `Hola ${customerName}, Mercado Pago no aprobó el pago de tu pedido ${order.orderNumber} por ${total}. Motivo: ${reason}. El pedido no fue confirmado; si querés, podés iniciar una nueva compra o escribirnos para ayudarte.`,
-    preheader: `El pago de tu pedido ${order.orderNumber} no se completó.`,
-    cta: { label: 'Ver mi pedido', url: orderUrl },
+  const meta = { ...PAYMENT_FAILED_META, message: `${PAYMENT_FAILED_META.message} Motivo: ${reason}.` };
+  return buildCustomerOrderEmail({
+    order,
+    settings,
+    theme,
+    template,
+    siteUrl,
+    subjectFallback: 'No pudimos procesar el pago de tu pedido {{orderNumber}}',
+    bodyFallback: `Hola {{customerName}}, Mercado Pago no aprobó el pago de tu pedido {{orderNumber}} por {{total}}. Motivo: ${reason}. El pedido no fue confirmado; podés reintentar el pago o escribirnos para ayudarte.`,
+    meta,
+    heading: meta.title,
+    preheader: `El pago de tu pedido ${order?.orderNumber || ''} no se completó.`,
+    ctaLabel: 'Ver mi pedido',
+  });
+}
+
+async function sendPaymentFailed(order, { paymentData = {} } = {}) {
+  const { settings, theme, template } = await getTemplate('payment_failed');
+  const built = buildPaymentFailedEmail({ order, settings, theme, template, paymentData });
+  return sendMail({
+    to: built.to,
+    subject: built.subject,
+    html: built.html,
+    text: built.text,
   });
 }
 
@@ -964,6 +1382,9 @@ module.exports = {
   buildNewOrderNotification,
   buildNewSubscriptionNotification,
   buildStatusChangeEmail,
+  buildOrderConfirmationEmail,
+  buildPaymentReceivedEmail,
+  buildPaymentFailedEmail,
   wrapHtml,
   resolveOrderNotificationRecipient,
   renderString,

@@ -248,6 +248,62 @@ describe('pago con tarjeta desde el checkout', () => {
   });
 });
 
+describe('seguimiento público de pedidos', () => {
+  test('verifica con email, teléfono o DNI y no expone notas internas', async () => {
+    const order = await buildOrder({
+      orderNumber: 'PP-20261219-4001',
+      internalNotes: 'nota interna que no debe salir',
+      payment: { preferenceId: 'pref-123', receiptPublicId: 'receipt-secret' },
+    }).save();
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          'customer.dni': '30123456',
+          'customer.dniNormalized': '30123456',
+          'customer.phone': '11 2345-6789',
+          'customer.phoneNormalized': '1123456789',
+        },
+      }
+    );
+
+    const byEmail = await orderService.getOrderForCustomer({
+      orderNumber: order.orderNumber,
+      verification: 'ANA@example.com',
+    });
+    expect(byEmail.orderNumber).toBe('PP-20261219-4001');
+    expect(byEmail.internalNotes).toBeUndefined();
+    expect(byEmail.payment.preferenceId).toBeUndefined();
+    expect(byEmail.payment.receiptPublicId).toBeUndefined();
+
+    const byPhone = await orderService.getOrderForCustomer({
+      orderNumber: order.orderNumber,
+      verification: '11 2345-6789',
+    });
+    expect(byPhone.orderNumber).toBe('PP-20261219-4001');
+
+    const byDni = await orderService.getOrderForCustomer({
+      orderNumber: order.orderNumber,
+      verification: '30.123.456',
+    });
+    expect(byDni.orderNumber).toBe('PP-20261219-4001');
+
+    await expect(
+      orderService.getOrderForCustomer({
+        orderNumber: order.orderNumber,
+        verification: 'otra@example.com',
+      })
+    ).rejects.toMatchObject({ code: 'ORDER_FORBIDDEN' });
+
+    await expect(
+      orderService.getOrderForCustomer({
+        orderNumber: order.orderNumber,
+        verification: '',
+      })
+    ).rejects.toMatchObject({ code: 'ORDER_FORBIDDEN' });
+  });
+});
+
 describe('eliminación de pedidos cancelados', () => {
   test('elimina un pedido cancelado y no permite borrar pedidos activos o pagados', async () => {
     const cancelled = await buildOrder({

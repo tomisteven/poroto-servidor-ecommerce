@@ -78,10 +78,12 @@ function checkoutUrl(resource) {
 }
 
 async function createPreference({ order, siteUrl, notificationUrl }) {
+  const emailParam = encodeURIComponent(order.customer?.email || '');
+  const emailQuery = emailParam ? `&email=${emailParam}` : '';
   const backUrls = {
-    success: `${siteUrl}/pedido/${order.orderNumber}?pago=exitoso`,
-    pending: `${siteUrl}/pedido/${order.orderNumber}?pago=pendiente`,
-    failure: `${siteUrl}/pedido/${order.orderNumber}?pago=fallido`,
+    success: `${siteUrl}/seguimiento/${order.orderNumber}?pago=exitoso${emailQuery}`,
+    pending: `${siteUrl}/seguimiento/${order.orderNumber}?pago=pendiente${emailQuery}`,
+    failure: `${siteUrl}/seguimiento/${order.orderNumber}?pago=fallido${emailQuery}`,
   };
 
   const body = {

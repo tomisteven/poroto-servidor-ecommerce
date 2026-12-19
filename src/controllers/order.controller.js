@@ -20,6 +20,7 @@ const get = asyncHandler(async (req, res) => {
   const data = await orderService.getOrderForCustomer({
     orderNumber: req.params.orderNumber,
     email: req.query.email,
+    verification: req.query.verification,
     user: req.user || null,
   });
   res.json({ success: true, data: { order: data } });
@@ -30,6 +31,7 @@ const payWithCard = asyncHandler(async (req, res) => {
   const data = await orderService.payOrderWithCard({
     orderNumber: req.params.orderNumber,
     email: req.body?.email || '',
+    verification: req.body?.verification || '',
     user: req.user || null,
     paymentData: req.body?.payment || {},
     notificationUrl,
@@ -45,6 +47,7 @@ const cancel = asyncHandler(async (req, res) => {
   const order = await orderService.cancelOrderForCustomer({
     orderNumber: req.params.orderNumber,
     email: req.body?.email,
+    verification: req.body?.verification,
     user: req.user || null,
   });
   res.json({ success: true, data: { order } });
@@ -54,6 +57,7 @@ const uploadReceipt = asyncHandler(async (req, res) => {
   const order = await orderService.uploadOrderReceipt({
     orderNumber: req.params.orderNumber,
     email: req.body?.email,
+    verification: req.body?.verification,
     user: req.user || null,
     file: req.file,
   });

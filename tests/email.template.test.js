@@ -1,11 +1,15 @@
 const {
   buildStatusChangeEmail,
+  buildOrderConfirmationEmail,
+  buildPaymentReceivedEmail,
+  buildPaymentFailedEmail,
   getOrderStatusMeta,
   wrapHtml,
 } = require('../src/services/email.service');
 
 function sampleSettings(overrides = {}) {
   return {
+    ...overrides,
     business: {
       name: 'Poroto Petshop',
       email: 'hola@porotopetshop.com',
@@ -79,10 +83,103 @@ describe('emails transaccionales con marca', () => {
     expect(built.html).toContain('https://www.tiktok.com/@poroto.petshop');
     expect(built.html).toContain('https://wa.me/5491162589131');
     expect(built.html).toContain('Av. Juan B. Justo 4394');
-    expect(built.html).toContain('https://porotopetshop.com.ar/pedido/PP-20261219-4821?email=sofia%40example.com');
+    expect(built.html).toContain('https://porotopetshop.com.ar/seguimiento/PP-20261219-4821?email=sofia%40example.com');
     expect(built.html).not.toContain('localhost:3000');
     expect(built.text).toContain('Estado: Listo para retirar');
-    expect(built.text).toContain('Ver seguimiento: https://porotopetshop.com.ar/pedido/');
+    expect(built.text).toContain('Seguí tu pedido en tiempo real: https://porotopetshop.com.ar/seguimiento/');
+    expect(built.html).toContain('Seguir mi pedido');
+  });
+
+  test('el correo de pedido confirmado incluye productos, entrega, pago y link de seguimiento', () => {
+    const built = buildOrderConfirmationEmail({
+      order: sampleOrder({
+        status: 'pendiente_pago',
+        paymentMethod: 'transferencia',
+        paymentStatus: 'pendiente',
+        deliveryMethod: 'delivery',
+        items: [
+          {
+            name: 'Royal Canin Adulto 15 kg',
+            type: 'unit',
+            quantity: 1,
+            subtotal: 45000,
+          },
+          {
+            name: 'Piedras sanitarias',
+            type: 'bulk',
+            kg: 2.5,
+            subtotal: 5000,
+          },
+        ],
+        totals: { subtotal: 50000, discount: 0, shipping: 2500, total: 52500 },
+        shipping: {
+          cost: 2500,
+          address: {
+            street: 'Av. Siempre Viva',
+            number: '742',
+            city: 'CABA',
+            province: 'Buenos Aires',
+            postalCode: '1405',
+            references: 'Timbre 2B',
+          },
+        },
+      }),
+      settings: sampleSettings({
+        payments: {
+          bank: { alias: 'poroto.petshop', cbu: '0000003100012345678901', accountHolder: 'Poroto Petshop' },
+          transferInstructions: 'Transferí el monto exacto y enviá el comprobante.',
+        },
+        shipping: { estimatedDeliveryText: 'Entrega en 24 a 48 hs hábiles' },
+      }),
+      theme: sampleTheme(),
+      template: {
+        subject: 'Recibimos tu pedido {{orderNumber}}',
+        body: 'Hola {{customerName}}, recibimos tu pedido por {{total}}. Te avisamos cuando esté listo.',
+      },
+      siteUrl: 'https://porotopetshop.com.ar',
+    });
+
+    expect(built.subject).toBe('Recibimos tu pedido PP-20261219-4821');
+    expect(built.html).toContain('Recibimos tu pedido');
+    expect(built.html).toContain('Royal Canin Adulto 15 kg');
+    expect(built.html).toContain('2,5 kg de Piedras sanitarias');
+    expect(built.html).toContain('52.500');
+    expect(built.html).toContain('Av. Siempre Viva 742');
+    expect(built.html).toContain('Timbre 2B');
+    expect(built.html).toContain('poroto.petshop');
+    expect(built.html).toContain('Transferencia bancaria');
+    expect(built.html).toContain('Seguí tu pedido en tiempo real');
+    expect(built.html).toContain('https://porotopetshop.com.ar/seguimiento/PP-20261219-4821?email=sofia%40example.com');
+    expect(built.html).toContain('Seguir mi pedido');
+    expect(built.text).toContain('• 1 × Royal Canin Adulto 15 kg —');
+    expect(built.text).toContain('Alias: poroto.petshop');
+    expect(built.text).toContain('Seguí tu pedido en tiempo real: https://porotopetshop.com.ar/seguimiento/');
+  });
+
+  test('el pago confirmado y el pago rechazado también incluyen seguimiento y detalle', () => {
+    const paid = buildPaymentReceivedEmail({
+      order: sampleOrder({ status: 'pagado', paymentStatus: 'aprobado' }),
+      settings: sampleSettings(),
+      theme: sampleTheme(),
+      siteUrl: 'https://porotopetshop.com.ar',
+    });
+    expect(paid.subject).toBe('Pago confirmado del pedido PP-20261219-4821');
+    expect(paid.html).toContain('¡Recibimos tu pago!');
+    expect(paid.html).toContain('Estado del pago:</strong> Aprobado');
+    expect(paid.html).toContain('https://porotopetshop.com.ar/seguimiento/PP-20261219-4821');
+
+    const failed = buildPaymentFailedEmail({
+      order: sampleOrder({ status: 'pendiente_pago', paymentStatus: 'rechazado' }),
+      settings: sampleSettings(),
+      theme: sampleTheme(),
+      paymentData: { status_detail: 'cc_rejected_insufficient_amount' },
+      siteUrl: 'https://porotopetshop.com.ar',
+    });
+    expect(failed.subject).toBe('No pudimos procesar el pago de tu pedido PP-20261219-4821');
+    expect(failed.html).toContain('No pudimos procesar tu pago');
+    expect(failed.html).toContain('Fondos insuficientes');
+    expect(failed.html).toContain('Ver mi pedido');
+    expect(failed.html).toContain('https://porotopetshop.com.ar/seguimiento/PP-20261219-4821');
   });
 
   test('escapa HTML en los datos del cliente y del pedido', () => {

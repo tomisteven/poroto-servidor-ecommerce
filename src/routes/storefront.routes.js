@@ -4,7 +4,7 @@ const orderController = require('../controllers/order.controller');
 const validate = require('../middlewares/validate');
 const { optionalAuth } = require('../middlewares/optionalAuth');
 const upload = require('../middlewares/upload');
-const { checkoutLimiter, uploadLimiter, chatLimiter } = require('../middlewares/rateLimit');
+const { checkoutLimiter, uploadLimiter, chatLimiter, trackingLimiter } = require('../middlewares/rateLimit');
 const {
   orderSchema,
   shippingQuoteSchema,
@@ -69,7 +69,7 @@ router.post('/contact', checkoutLimiter, validate(contactSchema), storefrontCont
 router.post('/newsletter', checkoutLimiter, validate(newsletterSchema), storefrontController.newsletter);
 
 router.post('/orders', checkoutLimiter, optionalAuth, validate(orderSchema), orderController.create);
-router.get('/orders/:orderNumber', optionalAuth, orderController.get);
+router.get('/orders/:orderNumber', trackingLimiter, optionalAuth, orderController.get);
 router.post(
   '/orders/:orderNumber/payment',
   checkoutLimiter,
