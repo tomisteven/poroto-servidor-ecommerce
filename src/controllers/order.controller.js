@@ -17,13 +17,13 @@ const create = asyncHandler(async (req, res) => {
 });
 
 const get = asyncHandler(async (req, res) => {
-  const data = await orderService.getOrderForCustomer({
+  const data = await orderService.getOrderForTracking({
     orderNumber: req.params.orderNumber,
     email: req.query.email,
     verification: req.query.verification,
     user: req.user || null,
   });
-  res.json({ success: true, data: { order: data } });
+  res.json({ success: true, data });
 });
 
 const payWithCard = asyncHandler(async (req, res) => {

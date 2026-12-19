@@ -791,6 +791,65 @@ async function findOrderForCustomer({
   return order;
 }
 
+function toPublicTrackingOrder(order) {
+  const full = toPublicOrder(order);
+  const address = full.shipping?.address || null;
+  return {
+    orderNumber: full.orderNumber,
+    status: full.status,
+    paymentStatus: full.paymentStatus,
+    paymentMethod: full.paymentMethod,
+    deliveryMethod: full.deliveryMethod,
+    items: full.items || [],
+    totals: full.totals || {},
+    coupon: full.coupon?.code
+      ? { code: full.coupon.code, discount: full.coupon.discount || 0 }
+      : undefined,
+    shipping: {
+      cost: full.shipping?.cost ?? 0,
+      freeShippingApplied: Boolean(full.shipping?.freeShippingApplied),
+      zoneLabel: full.shipping?.zoneLabel || '',
+      address: address
+        ? {
+            city: address.city || '',
+            province: address.province || '',
+          }
+        : undefined,
+    },
+    payment: {
+      approvedAt: full.payment?.approvedAt || null,
+      discountPercent: full.payment?.discountPercent || 0,
+    },
+    customer: {
+      firstName: full.customer?.firstName || '',
+    },
+    statusHistory: full.statusHistory || [],
+    createdAt: full.createdAt,
+    expiresAt: full.expiresAt || null,
+    cancelledAt: full.cancelledAt || null,
+    deliveredAt: full.deliveredAt || null,
+  };
+}
+
+async function getOrderForTracking({ orderNumber, email, phone, dni, verification, user }) {
+  const order = await Order.findOne({ orderNumber });
+  if (!order) throw new AppError('El pedido no existe.', 404, 'ORDER_NOT_FOUND');
+
+  const verificationCandidates = [verification, email, phone, dni].filter(Boolean);
+  const verifiedByCode = verificationCandidates.some((value) =>
+    matchesOrderVerification(order.customer, value)
+  );
+  const isOwner =
+    (user && order.user && String(order.user) === String(user._id)) ||
+    (user && matchesCustomerIdentity(order.customer, user)) ||
+    verifiedByCode;
+
+  if (isOwner) {
+    return { order: toPublicOrder(order), verified: true };
+  }
+  return { order: toPublicTrackingOrder(order), verified: false };
+}
+
 async function getOrderForCustomer({ orderNumber, email, phone, dni, verification, user }) {
   const order = await findOrderForCustomer({
     orderNumber,
@@ -1281,6 +1340,7 @@ function paymentLabel(method) {
 
 module.exports = {
   createOrder,
+  getOrderForTracking,
   getOrderForCustomer,
   cancelOrderForCustomer,
   uploadOrderReceipt,

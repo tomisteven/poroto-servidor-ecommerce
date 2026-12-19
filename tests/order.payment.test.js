@@ -356,6 +356,66 @@ describe('seguimiento público de pedidos', () => {
       })
     ).rejects.toMatchObject({ code: 'ORDER_FORBIDDEN' });
   });
+
+  test('el seguimiento público por número de pedido muestra solo datos no sensibles', async () => {
+    const order = await buildOrder({
+      orderNumber: 'PP-20261219-4002',
+      notes: 'Nota privada del cliente',
+      deliveryMethod: 'delivery',
+      shipping: {
+        cost: 2500,
+        zoneLabel: 'Caballito',
+        address: {
+          street: 'Av. Siempre Viva',
+          number: '742',
+          floor: '2B',
+          city: 'CABA',
+          province: 'Buenos Aires',
+          postalCode: '1405',
+          references: 'Timbre rojo',
+        },
+      },
+      payment: { receiptUrl: 'https://res.cloudinary.com/demo/receipt.pdf' },
+    }).save();
+
+    const publicView = await orderService.getOrderForTracking({
+      orderNumber: order.orderNumber,
+    });
+    expect(publicView.verified).toBe(false);
+    expect(publicView.order.orderNumber).toBe('PP-20261219-4002');
+    expect(publicView.order.status).toBe('pendiente_pago');
+    expect(publicView.order.items).toHaveLength(1);
+    expect(publicView.order.totals.total).toBe(1000);
+    expect(publicView.order.customer).toEqual({ firstName: 'Ana' });
+    expect(publicView.order.customer.email).toBeUndefined();
+    expect(publicView.order.customer.phone).toBeUndefined();
+    expect(publicView.order.shipping.address.street).toBeUndefined();
+    expect(publicView.order.shipping.address.references).toBeUndefined();
+    expect(publicView.order.shipping.address.city).toBe('CABA');
+    expect(publicView.order.notes).toBeUndefined();
+    expect(publicView.order.payment.receiptUrl).toBeUndefined();
+
+    const wrongVerification = await orderService.getOrderForTracking({
+      orderNumber: order.orderNumber,
+      email: 'otra@example.com',
+    });
+    expect(wrongVerification.verified).toBe(false);
+    expect(wrongVerification.order.customer.email).toBeUndefined();
+
+    const verified = await orderService.getOrderForTracking({
+      orderNumber: order.orderNumber,
+      email: 'ana@example.com',
+    });
+    expect(verified.verified).toBe(true);
+    expect(verified.order.customer.email).toBe('ana@example.com');
+    expect(verified.order.customer.phone).toBe('1123456789');
+    expect(verified.order.shipping.address.street).toBe('Av. Siempre Viva');
+    expect(verified.order.payment.receiptUrl).toBe('https://res.cloudinary.com/demo/receipt.pdf');
+
+    await expect(
+      orderService.getOrderForTracking({ orderNumber: 'PP-00000000-0000' })
+    ).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
+  });
 });
 
 describe('eliminación de pedidos cancelados', () => {
