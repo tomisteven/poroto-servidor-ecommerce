@@ -238,6 +238,23 @@ const bulkProductActionSchema = z
     }
   });
 
+const kgPriceUpdateSchema = z.object({
+  updates: z
+    .array(
+      z.object({
+        id: objectId,
+        pricePerKg: z.coerce
+          .number()
+          .finite('Ingresá un precio por kilo válido')
+          .min(0, 'El precio no puede ser negativo')
+          .max(100000000, 'El precio por kilo es demasiado alto')
+          .transform((value) => Math.round(value * 100) / 100),
+      })
+    )
+    .min(1, 'Indicá al menos un producto para actualizar')
+    .max(500, 'Máximo 500 productos por vez'),
+});
+
 const productOrderingSchema = z.object({
   list: z.enum(['featured', 'offers', 'new', 'catalog']),
   ids: z
@@ -268,5 +285,6 @@ module.exports = {
   stockUpdateSchema,
   productGenerationSchema,
   bulkProductActionSchema,
+  kgPriceUpdateSchema,
   imageInputSchema,
 };

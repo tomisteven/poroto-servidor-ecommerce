@@ -415,6 +415,157 @@ async function deleteProduct(id) {
   return { id: product._id.toString(), name: product.name, slug: product.slug };
 }
 
+const KG_PRICE_FILTER = {
+  $or: [{ type: PRODUCT_TYPES.BULK }, { saleByKg: true }],
+};
+
+function normalizeKgPrice(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+async function listKgPrices() {
+  const products = await Product.find(KG_PRICE_FILTER)
+    .populate('category', 'name')
+    .populate('brand', 'name')
+    .sort({ name: 1 })
+    .select(
+      'name sku status type saleByKg price pricePerKg weightKg category brand updatedAt'
+    )
+    .lean();
+
+  const items = products.map((product) => {
+    const explicitPrice = Number(product.pricePerKg) > 0 ? Number(product.pricePerKg) : null;
+    const price = Number(product.price) > 0 ? Number(product.price) : 0;
+    const weightKg = Number(product.weightKg) || 0;
+    const derivedPricePerKg =
+      !explicitPrice && product.type === PRODUCT_TYPES.UNIT && price > 0 && weightKg > 0
+        ? Math.round(price / weightKg)
+        : null;
+
+    return {
+      id: product._id.toString(),
+      name: product.name,
+      sku: product.sku || '',
+      status: product.status,
+      type: product.type,
+      saleByKg: product.type === PRODUCT_TYPES.BULK || Boolean(product.saleByKg),
+      price: product.price ?? null,
+      pricePerKg: product.pricePerKg ?? null,
+      derivedPricePerKg,
+      weightKg,
+      category: product.category?.name || '',
+      brand: product.brand?.name || '',
+      updatedAt: product.updatedAt || null,
+    };
+  });
+
+  return {
+    items,
+    summary: {
+      total: items.length,
+      active: items.filter((item) => item.status === 'activo').length,
+      calculated: items.filter((item) => !item.pricePerKg && item.derivedPricePerKg).length,
+      missingPrice: items.filter(
+        (item) => !(Number(item.pricePerKg) > 0) && !item.derivedPricePerKg
+      ).length,
+    },
+  };
+}
+
+async function updateKgPrices({ updates = [] } = {}) {
+  const requested = new Map();
+  updates.forEach((update) => {
+    requested.set(String(update.id), normalizeKgPrice(update.pricePerKg));
+  });
+  const ids = [...requested.keys()];
+
+  if (!ids.length) {
+    throw new AppError('Indicá al menos un producto para actualizar.', 422, 'KG_PRICES_EMPTY');
+  }
+
+  const products = await Product.find({ _id: { $in: ids }, ...KG_PRICE_FILTER })
+    .select('_id name slug pricePerKg category brand')
+    .populate('category', 'slug')
+    .populate('brand', 'slug')
+    .lean();
+
+  if (products.length !== ids.length) {
+    throw new AppError(
+      'Alguno de los productos seleccionados no existe o no tiene habilitada la venta por kilo.',
+      422,
+      'INVALID_KG_PRODUCT'
+    );
+  }
+
+  const operations = [];
+  const updated = [];
+
+  products.forEach((product) => {
+    const id = product._id.toString();
+    const nextPrice = requested.get(id);
+    updated.push({
+      id,
+      name: product.name,
+      slug: product.slug,
+      previousPricePerKg: product.pricePerKg ?? null,
+      pricePerKg: nextPrice,
+    });
+
+    const hasStoredPrice =
+      product.pricePerKg !== null &&
+      product.pricePerKg !== undefined &&
+      product.pricePerKg !== '';
+    if (hasStoredPrice && normalizeKgPrice(product.pricePerKg) === nextPrice) return;
+
+    operations.push({
+      updateOne: {
+        filter: { _id: product._id, ...KG_PRICE_FILTER },
+        update: { $set: { pricePerKg: nextPrice } },
+      },
+    });
+  });
+
+  let modified = 0;
+  if (operations.length) {
+    const result = await Product.bulkWrite(operations);
+    modified = result.modifiedCount;
+  }
+
+  if (operations.length) {
+    const tags = [
+      'products',
+      'home',
+      'subscriptions',
+      'sitemap',
+      'brands',
+      'categories',
+      ...products.map((product) => `product-${product.slug}`),
+    ];
+    const paths = ['/', '/productos', '/suscripcion', '/sitemap.xml'];
+
+    products.forEach((product) => {
+      paths.push(`/producto/${product.slug}`);
+      if (product.category?.slug) {
+        tags.push(`category-${product.category.slug}`);
+        paths.push(`/${product.category.slug}`);
+      }
+      if (product.brand?.slug) {
+        tags.push(`brand-${product.brand.slug}`);
+        paths.push(`/marca/${product.brand.slug}`);
+      }
+    });
+
+    await revalidate([...new Set(tags)], [...new Set(paths)]);
+  }
+
+  const listing = await listKgPrices();
+  return {
+    modified,
+    updated,
+    ...listing,
+  };
+}
+
 async function bulkUpdateProducts({ ids, action, categoryId, brandId, tagId, percent }) {
   const uniqueIds = [...new Set((ids || []).map((id) => String(id)))];
   const products = await Product.find({ _id: { $in: uniqueIds } })
@@ -907,6 +1058,8 @@ module.exports = {
   archiveProduct,
   duplicateProduct,
   deleteProduct,
+  listKgPrices,
+  updateKgPrices,
   bulkUpdateProducts,
   getProductOrdering,
   saveProductOrdering,

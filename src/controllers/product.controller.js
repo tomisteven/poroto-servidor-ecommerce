@@ -102,6 +102,33 @@ const destroy = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { product } });
 });
 
+const listKgPrices = asyncHandler(async (req, res) => {
+  const data = await productService.listKgPrices();
+  res.json({ success: true, data });
+});
+
+const updateKgPrices = asyncHandler(async (req, res) => {
+  const data = await productService.updateKgPrices(req.body);
+
+  await logAudit({
+    req,
+    action: 'product.kg_prices.update',
+    moduleName: 'catalog',
+    entity: 'Product',
+    changes: {
+      modified: data.modified,
+      updates: data.updated.map((item) => ({
+        id: item.id,
+        name: item.name,
+        previousPricePerKg: item.previousPricePerKg,
+        pricePerKg: item.pricePerKg,
+      })),
+    },
+  });
+
+  res.json({ success: true, data });
+});
+
 const bulkUpdate = asyncHandler(async (req, res) => {
   const data = await productService.bulkUpdateProducts(req.body);
 
@@ -175,6 +202,8 @@ module.exports = {
   archive,
   duplicate,
   destroy,
+  listKgPrices,
+  updateKgPrices,
   bulkUpdate,
   generateContent,
   summary,

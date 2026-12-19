@@ -14,6 +14,7 @@ const {
   stockUpdateSchema,
   productGenerationSchema,
   bulkProductActionSchema,
+  kgPriceUpdateSchema,
 } = require('../validators/product.validator');
 const {
   categorySchema,
@@ -36,6 +37,14 @@ router.delete(
   '/catalog/ordering/:list/:productId',
   editorOnly,
   productController.removeOrdering
+);
+
+router.get('/catalog/kg-prices', editorOnly, productController.listKgPrices);
+router.patch(
+  '/catalog/kg-prices',
+  editorOnly,
+  validate(kgPriceUpdateSchema),
+  productController.updateKgPrices
 );
 
 router.get('/products', productController.list);
