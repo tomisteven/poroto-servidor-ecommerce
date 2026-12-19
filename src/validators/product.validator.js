@@ -241,15 +241,26 @@ const bulkProductActionSchema = z
 const kgPriceUpdateSchema = z.object({
   updates: z
     .array(
-      z.object({
-        id: objectId,
-        pricePerKg: z.coerce
-          .number()
-          .finite('Ingresá un precio por kilo válido')
-          .min(0, 'El precio no puede ser negativo')
-          .max(100000000, 'El precio por kilo es demasiado alto')
-          .transform((value) => Math.round(value * 100) / 100),
-      })
+      z
+        .object({
+          id: objectId,
+          pricePerKg: z.coerce
+            .number()
+            .finite('Ingresá un precio por kilo válido')
+            .min(0, 'El precio no puede ser negativo')
+            .max(100000000, 'El precio por kilo es demasiado alto')
+            .transform((value) => Math.round(value * 100) / 100)
+            .optional(),
+          saleByKg: z.boolean().optional(),
+        })
+        .superRefine((data, context) => {
+          if (data.pricePerKg === undefined && data.saleByKg === undefined) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Indicá un precio por kilo o si se vende por kg',
+            });
+          }
+        })
     )
     .min(1, 'Indicá al menos un producto para actualizar')
     .max(500, 'Máximo 500 productos por vez'),

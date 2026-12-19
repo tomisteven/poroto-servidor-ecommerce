@@ -85,7 +85,13 @@ describe('precios por kilo del admin', () => {
 
     expect(data.items.map((item) => item.name)).not.toContain('Solo por unidad');
     expect(data.items).toHaveLength(4);
-    expect(data.summary).toEqual({ total: 4, active: 3, calculated: 0, missingPrice: 1 });
+    expect(data.summary).toEqual({
+      total: 4,
+      active: 3,
+      enabledKg: 4,
+      calculated: 0,
+      missingPrice: 1,
+    });
     const missing = data.items.find((item) => item.name.includes('sin precio'));
     expect(missing.pricePerKg).toBeNull();
     expect(missing.saleByKg).toBe(true);
@@ -101,7 +107,13 @@ describe('precios por kilo del admin', () => {
     const derived = withDerived.items.find((item) => item.name.includes('calculado'));
     expect(derived.pricePerKg).toBeNull();
     expect(derived.derivedPricePerKg).toBe(4100);
-    expect(withDerived.summary).toEqual({ total: 5, active: 4, calculated: 1, missingPrice: 1 });
+    expect(withDerived.summary).toEqual({
+      total: 5,
+      active: 4,
+      enabledKg: 5,
+      calculated: 1,
+      missingPrice: 1,
+    });
   });
 
   test('actualiza precios por kg y revalida la tienda', async () => {
@@ -170,6 +182,72 @@ describe('precios por kilo del admin', () => {
     );
   });
 
+  test('permite desactivar y reactivar la venta por kg de productos por unidad', async () => {
+    const unit = await buildProduct({
+      name: 'Bolsa con venta por kg',
+      slug: 'bolsa-venta-kg-toggle',
+      type: 'unit',
+      price: 56000,
+      weightKg: 3,
+      pricePerKg: 18667,
+      saleByKg: true,
+    }).save();
+    const calculated = await buildProduct({
+      name: 'Bolsa calculada por peso',
+      slug: 'bolsa-calculada-toggle',
+      type: 'unit',
+      price: 41000,
+      weightKg: 10,
+      saleByKg: true,
+    }).save();
+    const bulk = await buildProduct({
+      name: 'Fraccionado',
+      slug: 'fraccionado-toggle',
+      type: 'bulk',
+      price: undefined,
+      pricePerKg: 4500,
+      saleByKg: true,
+    }).save();
+
+    const disabled = await productService.updateKgPrices({
+      updates: [
+        { id: unit._id.toString(), saleByKg: false },
+        { id: calculated._id.toString(), saleByKg: false },
+      ],
+    });
+    expect(disabled.modified).toBe(2);
+
+    const storedUnit = await Product.findById(unit._id).lean();
+    const storedCalculated = await Product.findById(calculated._id).lean();
+    expect(storedUnit.saleByKg).toBe(false);
+    expect(storedUnit.pricePerKg).toBe(18667);
+    expect(storedCalculated.saleByKg).toBe(false);
+    expect(storedCalculated.pricePerKg).toBe(4100);
+
+    const disabledUnitItem = disabled.items.find((item) => item.id === unit._id.toString());
+    const calculatedItem = disabled.items.find(
+      (item) => item.id === calculated._id.toString()
+    );
+    expect(disabledUnitItem.saleByKg).toBe(false);
+    expect(calculatedItem.saleByKg).toBe(false);
+    expect(disabled.summary.enabledKg).toBe(1);
+    expect(disabled.summary.calculated).toBe(0);
+
+    const enabled = await productService.updateKgPrices({
+      updates: [{ id: unit._id.toString(), saleByKg: true }],
+    });
+    expect(enabled.modified).toBe(1);
+    expect((await Product.findById(unit._id).lean()).saleByKg).toBe(true);
+    expect(enabled.summary.enabledKg).toBe(2);
+
+    await expect(
+      productService.updateKgPrices({
+        updates: [{ id: bulk._id.toString(), saleByKg: false }],
+      })
+    ).rejects.toMatchObject({ code: 'BULK_KG_REQUIRED' });
+    expect((await Product.findById(bulk._id).lean()).saleByKg).toBe(true);
+  });
+
   test('rechaza productos que no se venden por kg o inexistentes', async () => {
     const unitOnly = await buildProduct({
       name: 'Solo por unidad',
@@ -205,5 +283,12 @@ describe('precios por kilo del admin', () => {
     });
     expect(parsed.success).toBe(true);
     expect(parsed.data.updates[0].pricePerKg).toBe(1234.57);
+
+    const toggle = kgPriceUpdateSchema.safeParse({
+      updates: [{ id, saleByKg: false }],
+    });
+    expect(toggle.success).toBe(true);
+    expect(toggle.data.updates[0].saleByKg).toBe(false);
+    expect(kgPriceUpdateSchema.safeParse({ updates: [{ id }] }).success).toBe(false);
   });
 });
