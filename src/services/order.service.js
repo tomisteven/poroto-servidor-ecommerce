@@ -249,10 +249,46 @@ async function resolveItems(rawItems = [], settings) {
       };
     }
 
-    if (product.type === PRODUCT_TYPES.BULK) {
+    if (
+      raw.kg !== undefined &&
+      raw.kg !== null &&
+      product.type !== PRODUCT_TYPES.BULK &&
+      !product.saleByKg
+    ) {
+      throw new AppError(
+        `${product.name} ya no se vende por kilo suelto.`,
+        409,
+        'KG_SALE_UNAVAILABLE'
+      );
+    }
+
+    const sellsLooseKg =
+      product.type === PRODUCT_TYPES.BULK ||
+      (Boolean(product.saleByKg) && raw.kg !== undefined && raw.kg !== null);
+
+    if (sellsLooseKg) {
+      const effectivePricePerKg =
+        product.type === PRODUCT_TYPES.BULK
+          ? Number(product.pricePerKg) || 0
+          : Number(product.pricePerKg) > 0
+            ? Number(product.pricePerKg)
+            : Number(product.weightKg) > 0 && Number(product.price) > 0
+              ? Math.round(Number(product.price) / Number(product.weightKg))
+              : 0;
+
+      if (effectivePricePerKg <= 0) {
+        throw new AppError(
+          `El producto ${product.name} no tiene precio por kilo disponible.`,
+          409,
+          'KG_PRICE_UNAVAILABLE'
+        );
+      }
+
       const minKg = Number(product.bulkMinKg ?? bulkConfig.minKg ?? 0.5);
       const stepKg = Number(product.bulkStepKg ?? bulkConfig.stepKg ?? 0.5);
-      let kg = roundKg(raw.kg ?? raw.quantity);
+      let kg = roundKg(
+        product.type === PRODUCT_TYPES.BULK ? raw.kg ?? raw.quantity : raw.kg
+      );
 
       if (!Number.isFinite(kg) || kg <= 0) {
         throw new AppError(`Indicá los kilos de ${product.name}.`, 422, 'INVALID_KG');
@@ -271,7 +307,7 @@ async function resolveItems(rawItems = [], settings) {
       }
       if (kg < minKg) kg = minKg;
 
-      const subtotal = roundMoney(product.pricePerKg * kg);
+      const subtotal = roundMoney(effectivePricePerKg * kg);
       const minAmount = Number(product.bulkMinAmount || 0);
       if (minAmount > 0 && subtotal < minAmount) {
         throw new AppError(
@@ -281,12 +317,12 @@ async function resolveItems(rawItems = [], settings) {
           { minAmount }
         );
       }
-      if (product.stockKg < kg) {
+      if (Number(product.stockKg || 0) < kg) {
         throw new AppError(
           `No hay stock suficiente de ${product.name}.`,
           409,
           'INSUFFICIENT_STOCK',
-          { available: product.stockKg, requested: kg }
+          { available: Number(product.stockKg || 0), requested: kg }
         );
       }
 
@@ -294,14 +330,14 @@ async function resolveItems(rawItems = [], settings) {
         product,
         item: {
           product: product._id,
-          name: product.name,
+          name: product.type === PRODUCT_TYPES.BULK ? product.name : `${product.name} — Por kg`,
           sku: product.sku || '',
-          type: product.type,
+          type: PRODUCT_TYPES.BULK,
           image: product.images?.find((image) => image.isPrimary)?.url || product.images?.[0]?.url || '',
           quantity: 0,
           kg,
           unitPrice: 0,
-          pricePerKg: product.pricePerKg,
+          pricePerKg: effectivePricePerKg,
           stockSource: 'kg',
           subtotal,
         },

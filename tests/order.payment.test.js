@@ -24,6 +24,7 @@ const paymentService = require('../src/services/payment.service');
 
 let mongod;
 let Order;
+let Product;
 let SiteSettings;
 let orderService;
 
@@ -62,6 +63,7 @@ beforeAll(async () => {
     runtimeAdapters: { os },
   });
   Order = require('../src/models/Order');
+  Product = require('../src/models/Product');
   SiteSettings = require('../src/models/SiteSettings');
   orderService = require('../src/services/order.service');
 });
@@ -74,6 +76,7 @@ afterAll(async () => {
 beforeEach(async () => {
   jest.clearAllMocks();
   await Order.deleteMany({});
+  await Product.deleteMany({});
   await SiteSettings.deleteMany({});
   await SiteSettings.create({
     key: 'site',
@@ -249,6 +252,118 @@ describe('pago con tarjeta desde el checkout', () => {
 });
 
 const { normalizePhone, normalizeDni } = require('../src/utils/identity');
+
+describe('venta por kilo suelto de productos por unidad', () => {
+  const baseCustomer = {
+    firstName: 'Ana',
+    lastName: 'Pérez',
+    email: 'ana@example.com',
+    phone: '1123456789',
+  };
+
+  test('agrega kg sueltos, descuenta stockKg y lo libera al cancelar', async () => {
+    const product = await new Product({
+      name: 'Royal Canin Adulto 15 kg',
+      slug: 'royal-canin-adulto-15kg-test',
+      type: 'unit',
+      price: 72000,
+      pricePerKg: 9600,
+      saleByKg: true,
+      stock: 5,
+      stockKg: 10,
+      weightKg: 15,
+      status: 'activo',
+    }).save();
+
+    const result = await orderService.createOrder(
+      {
+        customer: baseCustomer,
+        items: [{ productId: product._id.toString(), kg: 1.5 }],
+        deliveryMethod: 'pickup',
+        shipping: {},
+        paymentMethod: 'whatsapp',
+      },
+      {
+        siteUrl: 'https://porotopetshop.com.ar',
+        notificationUrl: 'https://api.porotopetshop.com.ar/api/payments/mercadopago/webhook',
+      }
+    );
+
+    const order = result.order;
+    expect(order.items[0].type).toBe('bulk');
+    expect(order.items[0].kg).toBe(1.5);
+    expect(order.items[0].pricePerKg).toBe(9600);
+    expect(order.items[0].subtotal).toBe(14400);
+    expect(order.items[0].name).toContain('Por kg');
+
+    const afterOrder = await Product.findById(product._id).lean();
+    expect(afterOrder.stockKg).toBe(8.5);
+    expect(afterOrder.stock).toBe(5);
+
+    await orderService.cancelOrderForCustomer({
+      orderNumber: order.orderNumber,
+      email: 'ana@example.com',
+    });
+    const restored = await Product.findById(product._id).lean();
+    expect(restored.stockKg).toBe(10);
+    expect(restored.stock).toBe(5);
+  });
+
+  test('calcula el precio por kg desde la bolsa si no hay precio propio', async () => {
+    const product = await new Product({
+      name: 'Bolsa con precio calculado',
+      slug: 'bolsa-precio-calculado-test',
+      type: 'unit',
+      price: 72000,
+      saleByKg: true,
+      stock: 3,
+      stockKg: 5,
+      weightKg: 15,
+      status: 'activo',
+    }).save();
+
+    const result = await orderService.createOrder(
+      {
+        customer: baseCustomer,
+        items: [{ productId: product._id.toString(), kg: 1 }],
+        deliveryMethod: 'pickup',
+        shipping: {},
+        paymentMethod: 'whatsapp',
+      },
+      { siteUrl: 'https://porotopetshop.com.ar' }
+    );
+
+    expect(result.order.items[0].pricePerKg).toBe(4800);
+    expect(result.order.items[0].subtotal).toBe(4800);
+  });
+
+  test('rechaza kg sueltos si la venta por kg está desactivada', async () => {
+    const product = await new Product({
+      name: 'Solo por unidad',
+      slug: 'solo-por-unidad-test',
+      type: 'unit',
+      price: 12000,
+      saleByKg: false,
+      stock: 4,
+      stockKg: 10,
+      status: 'activo',
+    }).save();
+
+    await expect(
+      orderService.createOrder(
+        {
+          customer: baseCustomer,
+          items: [{ productId: product._id.toString(), kg: 1 }],
+          deliveryMethod: 'pickup',
+          shipping: {},
+          paymentMethod: 'whatsapp',
+        },
+        { siteUrl: 'https://porotopetshop.com.ar' }
+      )
+    ).rejects.toMatchObject({ code: 'KG_SALE_UNAVAILABLE' });
+    expect((await Product.findById(product._id).lean()).stockKg).toBe(10);
+  });
+});
 
 describe('búsqueda de pedidos en el panel', () => {
   test('encuentra por número de pedido, DNI, email o teléfono', async () => {

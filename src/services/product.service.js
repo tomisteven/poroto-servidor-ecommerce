@@ -238,7 +238,7 @@ async function prepareProductData(data, existing = null) {
     prepared.offerStartsAt = null;
     prepared.offerEndsAt = null;
   } else {
-    prepared.pricePerKg = undefined;
+    if (!data.saleByKg) prepared.pricePerKg = undefined;
     if (
       (prepared.price === undefined || prepared.price === null || Number(prepared.price) <= 0) &&
       prepared.options?.length
