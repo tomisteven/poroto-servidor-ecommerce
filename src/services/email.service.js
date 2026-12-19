@@ -798,6 +798,92 @@ async function sendPaymentReceived(order) {
   });
 }
 
+const MP_REJECTION_REASONS = {
+  cc_rejected_insufficient_amount: 'Fondos insuficientes',
+  cc_rejected_bad_filled_security_code: 'Código de seguridad inválido',
+  cc_rejected_bad_filled_date: 'Fecha de vencimiento inválida',
+  cc_rejected_bad_filled_card_number: 'Número de tarjeta inválido',
+  cc_rejected_bad_filled_other: 'Datos de la tarjeta inválidos',
+  cc_rejected_call_for_authorize: 'El banco requiere autorización del pago',
+  cc_rejected_card_disabled: 'La tarjeta no está habilitada',
+  cc_rejected_duplicated_payment: 'Pago duplicado',
+  cc_rejected_high_risk: 'Rechazado por prevención de fraude',
+  cc_rejected_max_attempts: 'Se alcanzó el máximo de intentos permitidos',
+  cc_rejected_other_reason: 'Rechazado por el banco',
+  rejected_by_bank: 'Rechazado por el banco',
+  expired: 'El pago expiró',
+  cancelled: 'Pago cancelado',
+};
+
+function paymentRejectionReason(paymentData = {}) {
+  const detail = String(paymentData?.status_detail || '').trim().toLowerCase();
+  return MP_REJECTION_REASONS[detail] || 'Pago rechazado por Mercado Pago';
+}
+
+async function sendPaymentFailed(order, { paymentData = {} } = {}) {
+  const customerName =
+    `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() || 'hola';
+  const total = formatMoney(order.totals?.total);
+  const orderUrl = buildOrderUrl(order);
+  const reason = paymentRejectionReason(paymentData);
+  return sendTemplateEmail({
+    key: 'payment_failed',
+    to: order.customer?.email,
+    variables: {
+      orderNumber: order.orderNumber,
+      customerName,
+      total,
+      reason,
+      orderUrl,
+    },
+    fallbackSubject: `No pudimos procesar el pago de tu pedido ${order.orderNumber}`,
+    fallbackBody: `Hola ${customerName}, Mercado Pago no aprobó el pago de tu pedido ${order.orderNumber} por ${total}. Motivo: ${reason}. El pedido no fue confirmado; si querés, podés iniciar una nueva compra o escribirnos para ayudarte.`,
+    preheader: `El pago de tu pedido ${order.orderNumber} no se completó.`,
+    cta: { label: 'Ver mi pedido', url: orderUrl },
+  });
+}
+
+async function sendAdminPaymentFailedNotification(
+  order,
+  { settings = null, paymentData = {}, siteUrl = '' } = {}
+) {
+  const settingsData = settings || (await SiteSettings.findOne({ key: 'site' }).lean());
+  const to = resolveOrderNotificationRecipient(settingsData);
+  if (!to) return { sent: false, reason: 'NO_RECIPIENT' };
+
+  const baseUrl = getSiteBaseUrl(siteUrl);
+  const customerName =
+    `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() || 'Sin nombre';
+  const total = formatMoney(order.totals?.total);
+  const reason = paymentRejectionReason(paymentData);
+  const variables = {
+    orderNumber: order.orderNumber || '',
+    customerName,
+    customerPhone: order.customer?.phone || 'No informado',
+    customerEmail: order.customer?.email || 'No informado',
+    total,
+    reason,
+    adminUrl: baseUrl ? `${baseUrl}/admin/pedidos` : '',
+  };
+
+  return sendTemplateEmail({
+    key: 'admin_payment_failed',
+    to,
+    variables,
+    fallbackSubject: 'PAGO RECHAZADO · Pedido {{orderNumber}} — {{total}}',
+    fallbackBody: `El pago del pedido {{orderNumber}} no se completó.
+
+Cliente: {{customerName}}
+Teléfono: {{customerPhone}}
+Email: {{customerEmail}}
+Total: {{total}}
+Motivo: {{reason}}
+
+El pedido NO fue confirmado como venta. Podés revisarlo en el panel: {{adminUrl}}`,
+    preheader: `Pago rechazado del pedido ${order.orderNumber}: ${reason}`,
+  });
+}
+
 async function sendStatusChange(order) {
   const { settings, theme, template } = await getTemplate('status_change');
   const built = buildStatusChangeEmail({ order, settings, theme, template });
@@ -869,6 +955,8 @@ module.exports = {
   sendNewOrderNotification,
   sendNewSubscriptionNotification,
   sendPaymentReceived,
+  sendPaymentFailed,
+  sendAdminPaymentFailedNotification,
   sendStatusChange,
   sendPasswordReset,
   sendContactMessage,

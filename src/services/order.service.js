@@ -18,6 +18,8 @@ const {
   sendOrderConfirmation,
   sendNewOrderNotification,
   sendPaymentReceived,
+  sendPaymentFailed,
+  sendAdminPaymentFailedNotification,
   sendStatusChange,
 } = require('./email.service');
 const {
@@ -651,11 +653,12 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
   // En Vercel las promesas sueltas pueden cancelarse al responder, por eso
   // esperamos los avisos (con timeouts acotados en el transporte SMTP).
   // Los pedidos de Mercado Pago se avisan al local recién cuando el pago queda aprobado.
-  const notifications = [sendOrderConfirmation(order)];
   if (paymentMethod !== 'mercadopago') {
-    notifications.push(sendNewOrderNotification(order, { settings, siteUrl }));
+    await Promise.allSettled([
+      sendOrderConfirmation(order),
+      sendNewOrderNotification(order, { settings, siteUrl }),
+    ]);
   }
-  await Promise.allSettled(notifications);
 
   return {
     order: order.toJSON(),
@@ -979,14 +982,44 @@ async function confirmPaymentByOrderNumber(orderNumber, paymentData = {}) {
   if (order.paymentStatus === 'aprobado') return order.toJSON();
 
   if (MP_REJECTED_STATUSES.has(mpStatus)) {
-    order.paymentStatus = 'rechazado';
-    if (paymentId) order.payment.paymentId = paymentId;
-    order.statusHistory.push({
-      status: order.status,
-      note: `Pago rechazado en Mercado Pago (${paymentData.status_detail || paymentData.status || 'rechazado'}).`,
-    });
-    await order.save();
-    return order.toJSON();
+    const rejectionId = paymentId || `rejected-${Date.now()}`;
+    const rejectionNote = `Pago rechazado en Mercado Pago (${paymentData.status_detail || paymentData.status || 'rechazado'}).`;
+    // Transición atómica: evita avisar dos veces si el webhook y la respuesta del checkout coinciden.
+    const rejectedOrder = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        paymentStatus: { $ne: 'aprobado' },
+        $or: [
+          { paymentStatus: { $ne: 'rechazado' } },
+          { 'payment.paymentId': { $ne: rejectionId } },
+        ],
+      },
+      {
+        $set: {
+          paymentStatus: 'rechazado',
+          ...(paymentId ? { 'payment.paymentId': paymentId } : {}),
+        },
+        $push: {
+          statusHistory: {
+            status: order.status,
+            note: rejectionNote,
+            at: new Date(),
+          },
+        },
+      },
+      { returnDocument: 'after' }
+    );
+    if (!rejectedOrder) {
+      const current = await Order.findById(order._id);
+      return current ? current.toJSON() : order.toJSON();
+    }
+
+    const settings = await SiteSettings.findOne({ key: 'site' }).lean();
+    await Promise.allSettled([
+      sendPaymentFailed(rejectedOrder, { paymentData }),
+      sendAdminPaymentFailedNotification(rejectedOrder, { settings, paymentData }),
+    ]);
+    return rejectedOrder.toJSON();
   }
 
   if (MP_PENDING_STATUSES.has(mpStatus) || !mpStatus) {
@@ -996,12 +1029,23 @@ async function confirmPaymentByOrderNumber(orderNumber, paymentData = {}) {
     return order.toJSON();
   }
 
-  order.paymentStatus = 'rechazado';
+  if (mpStatus === 'refunded' || mpStatus === 'charged_back') {
+    order.paymentStatus = 'reembolsado';
+    if (paymentId) order.payment.paymentId = paymentId;
+    if (order.status === 'pendiente_pago') await releaseOrderStock(order);
+    if (order.status !== 'reembolsado') {
+      order.status = 'reembolsado';
+      order.statusHistory.push({
+        status: 'reembolsado',
+        note: 'Pago reembolsado en Mercado Pago.',
+      });
+    }
+    await order.save();
+    return order.toJSON();
+  }
+
+  // Otros estados no se marcan como venta ni disparan correos.
   if (paymentId) order.payment.paymentId = paymentId;
-  order.statusHistory.push({
-    status: order.status,
-    note: `Pago en estado ${mpStatus} en Mercado Pago.`,
-  });
   await order.save();
   return order.toJSON();
 }
@@ -1063,6 +1107,23 @@ async function payOrderWithCard({
   };
 }
 
+async function deleteCancelledOrder(id) {
+  const order = await Order.findById(id);
+  if (!order) throw new AppError('El pedido no existe.', 404, 'ORDER_NOT_FOUND');
+  if (order.status !== 'cancelado') {
+    throw new AppError(
+      'Solo se pueden eliminar pedidos cancelados. Primero cancelá el pedido.',
+      409,
+      'ORDER_NOT_CANCELLED'
+    );
+  }
+
+  if (order.stockReserved) await releaseOrderStock(order);
+  const result = { id: order._id.toString(), orderNumber: order.orderNumber };
+  await order.deleteOne();
+  return result;
+}
+
 async function expirePendingOrders() {
   const now = new Date();
   const orders = await Order.find({
@@ -1100,6 +1161,7 @@ module.exports = {
   updateOrderStatus,
   confirmPaymentByOrderNumber,
   payOrderWithCard,
+  deleteCancelledOrder,
   expirePendingOrders,
   releaseOrderStock,
   paymentLabel,

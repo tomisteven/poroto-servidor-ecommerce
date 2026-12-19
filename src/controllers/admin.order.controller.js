@@ -14,9 +14,14 @@ const update = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { order } });
 });
 
+const remove = asyncHandler(async (req, res) => {
+  const data = await orderService.deleteCancelledOrder(req.params.id);
+  res.json({ success: true, data });
+});
+
 const expire = asyncHandler(async (req, res) => {
   const count = await orderService.expirePendingOrders();
   res.json({ success: true, data: { expired: count } });
 });
 
-module.exports = { list, get, update, expire };
+module.exports = { list, get, update, remove, expire };

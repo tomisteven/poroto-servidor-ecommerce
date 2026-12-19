@@ -6,6 +6,8 @@ jest.mock('../src/services/email.service', () => ({
   sendOrderConfirmation: jest.fn().mockResolvedValue({ sent: true }),
   sendNewOrderNotification: jest.fn().mockResolvedValue({ sent: true }),
   sendPaymentReceived: jest.fn().mockResolvedValue({ sent: true }),
+  sendPaymentFailed: jest.fn().mockResolvedValue({ sent: true }),
+  sendAdminPaymentFailedNotification: jest.fn().mockResolvedValue({ sent: true }),
   sendStatusChange: jest.fn().mockResolvedValue({ sent: true }),
 }));
 
@@ -120,9 +122,11 @@ describe('confirmación de pagos de Mercado Pago', () => {
     expect(updated.paymentStatus).toBe('pendiente');
     expect(emailService.sendPaymentReceived).not.toHaveBeenCalled();
     expect(emailService.sendNewOrderNotification).not.toHaveBeenCalled();
+    expect(emailService.sendPaymentFailed).not.toHaveBeenCalled();
+    expect(emailService.sendAdminPaymentFailedNotification).not.toHaveBeenCalled();
   });
 
-  test('un pago rechazado queda registrado sin avisar como pedido nuevo', async () => {
+  test('un pago rechazado avisa por email pero no se marca como venta ni avisa pedido nuevo', async () => {
     const order = await buildOrder().save();
 
     const updated = await orderService.confirmPaymentByOrderNumber(order.orderNumber, {
@@ -134,8 +138,19 @@ describe('confirmación de pagos de Mercado Pago', () => {
     expect(updated.status).toBe('pendiente_pago');
     expect(updated.paymentStatus).toBe('rechazado');
     expect(updated.statusHistory.at(-1).note).toContain('cc_rejected_insufficient_amount');
+    expect(emailService.sendPaymentFailed).toHaveBeenCalledTimes(1);
+    expect(emailService.sendAdminPaymentFailedNotification).toHaveBeenCalledTimes(1);
     expect(emailService.sendPaymentReceived).not.toHaveBeenCalled();
     expect(emailService.sendNewOrderNotification).not.toHaveBeenCalled();
+
+    // El mismo rechazo repetido (webhook + respuesta del checkout) no vuelve a notificar.
+    await orderService.confirmPaymentByOrderNumber(order.orderNumber, {
+      id: 888,
+      status: 'rejected',
+      status_detail: 'cc_rejected_insufficient_amount',
+    });
+    expect(emailService.sendPaymentFailed).toHaveBeenCalledTimes(1);
+    expect(emailService.sendAdminPaymentFailedNotification).toHaveBeenCalledTimes(1);
   });
 
   test('un reintento aprobado después de un rechazo confirma el pedido', async () => {
@@ -179,11 +194,10 @@ describe('pago con tarjeta desde el checkout', () => {
     expect(emailService.sendNewOrderNotification).toHaveBeenCalledTimes(1);
   });
 
-  test('devuelve rechazado y permite reintentar con otra tarjeta', async () => {
+  test('en el rechazo del checkout devuelve rechazado, avisa y permite reintentar', async () => {
     const order = await buildOrder({
       orderNumber: 'PP-20261219-2003',
-      paymentStatus: 'rechazado',
-      statusHistory: [{ status: 'pendiente_pago', note: 'Pago rechazado' }],
+      paymentStatus: 'pendiente',
     }).save();
     paymentService.createCardPayment.mockResolvedValue({
       id: 1000,
@@ -201,6 +215,9 @@ describe('pago con tarjeta desde el checkout', () => {
     expect(result.status).toBe('rejected');
     expect(result.statusDetail).toBe('cc_rejected_bad_filled_security_code');
     expect(result.order.paymentStatus).toBe('rechazado');
+    expect(result.order.status).toBe('pendiente_pago');
+    expect(emailService.sendPaymentFailed).toHaveBeenCalledTimes(1);
+    expect(emailService.sendAdminPaymentFailedNotification).toHaveBeenCalledTimes(1);
     expect(emailService.sendPaymentReceived).not.toHaveBeenCalled();
     expect(emailService.sendNewOrderNotification).not.toHaveBeenCalled();
   });
@@ -228,5 +245,34 @@ describe('pago con tarjeta desde el checkout', () => {
       })
     ).rejects.toMatchObject({ code: 'ORDER_EXPIRED' });
     expect(paymentService.createCardPayment).not.toHaveBeenCalled();
+  });
+});
+
+describe('eliminación de pedidos cancelados', () => {
+  test('elimina un pedido cancelado y no permite borrar pedidos activos o pagados', async () => {
+    const cancelled = await buildOrder({
+      orderNumber: 'PP-20261219-3001',
+      status: 'cancelado',
+      stockReserved: false,
+    }).save();
+    const active = await buildOrder({
+      orderNumber: 'PP-20261219-3002',
+      status: 'pagado',
+      paymentStatus: 'aprobado',
+      stockReserved: false,
+    }).save();
+
+    await expect(orderService.deleteCancelledOrder(active._id)).rejects.toMatchObject({
+      code: 'ORDER_NOT_CANCELLED',
+    });
+    expect(await Order.countDocuments({})).toBe(2);
+
+    const removed = await orderService.deleteCancelledOrder(cancelled._id);
+    expect(removed.orderNumber).toBe('PP-20261219-3001');
+    expect(await Order.countDocuments({})).toBe(1);
+
+    await expect(orderService.deleteCancelledOrder(cancelled._id)).rejects.toMatchObject({
+      code: 'ORDER_NOT_FOUND',
+    });
   });
 });
