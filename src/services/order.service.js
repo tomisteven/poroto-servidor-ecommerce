@@ -932,12 +932,39 @@ async function listAdminOrders(query = {}) {
   const search = String(query.search || '').trim();
   if (search) {
     const escaped = escapeRegex(search);
-    filter.$or = [
+    const searchConditions = [
       { orderNumber: { $regex: escaped, $options: 'i' } },
       { 'customer.email': { $regex: escaped, $options: 'i' } },
       { 'customer.firstName': { $regex: escaped, $options: 'i' } },
       { 'customer.lastName': { $regex: escaped, $options: 'i' } },
+      { 'customer.phone': { $regex: escaped, $options: 'i' } },
+      { 'customer.dni': { $regex: escaped, $options: 'i' } },
     ];
+
+    const digits = search.replace(/\D/g, '');
+    if (digits.length >= 4) {
+      const digitsRegex = escapeRegex(digits);
+      const normalizedPhone = normalizePhone(search);
+      const normalizedDni = normalizeDni(search);
+      searchConditions.push(
+        { 'customer.phoneNormalized': { $regex: digitsRegex } },
+        { 'customer.dniNormalized': { $regex: digitsRegex } }
+      );
+      if (normalizedPhone) {
+        searchConditions.push(
+          { 'customer.phoneNormalized': normalizedPhone },
+          { 'customer.phoneNormalized': { $regex: escapeRegex(normalizedPhone) } }
+        );
+      }
+      if (normalizedDni) {
+        searchConditions.push(
+          { 'customer.dniNormalized': normalizedDni },
+          { 'customer.dniNormalized': { $regex: escapeRegex(normalizedDni) } }
+        );
+      }
+    }
+
+    filter.$or = searchConditions;
   }
 
   const [items, total] = await Promise.all([

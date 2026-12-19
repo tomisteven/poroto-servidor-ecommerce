@@ -1,4 +1,4 @@
-const os = require('os');
+﻿const os = require('os');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
@@ -77,7 +77,7 @@ beforeEach(async () => {
   await SiteSettings.deleteMany({});
   await SiteSettings.create({
     key: 'site',
-    business: { name: 'Poroto Petshop', email: 'hola@porotopetshop.com' },
+    business: { name: 'Poroto Petshop', email: 'porotopetshop@gmail.com' },
   });
 });
 
@@ -245,6 +245,60 @@ describe('pago con tarjeta desde el checkout', () => {
       })
     ).rejects.toMatchObject({ code: 'ORDER_EXPIRED' });
     expect(paymentService.createCardPayment).not.toHaveBeenCalled();
+  });
+});
+
+const { normalizePhone, normalizeDni } = require('../src/utils/identity');
+
+describe('búsqueda de pedidos en el panel', () => {
+  test('encuentra por número de pedido, DNI, email o teléfono', async () => {
+    const phone = '011 3475-0981';
+    const dni = '30.123.456';
+    await buildOrder({
+      orderNumber: 'PP-20261219-6001',
+      customer: {
+        firstName: 'Ana',
+        lastName: 'Pérez',
+        email: 'ana@example.com',
+        phone,
+        phoneNormalized: normalizePhone(phone),
+        dni,
+        dniNormalized: normalizeDni(dni),
+      },
+      status: 'pagado',
+      paymentStatus: 'aprobado',
+    }).save();
+    await buildOrder({
+      orderNumber: 'PP-20261219-6002',
+      customer: {
+        firstName: 'Bruno',
+        lastName: 'Gómez',
+        email: 'bruno@example.com',
+        phone: '11 5555-4444',
+        phoneNormalized: normalizePhone('11 5555-4444'),
+        dni: '40.999.888',
+        dniNormalized: normalizeDni('40.999.888'),
+      },
+    }).save();
+
+    const byNumber = await orderService.listAdminOrders({ search: 'pp-20261219-6001' });
+    expect(byNumber.items.map((item) => item.orderNumber)).toEqual(['PP-20261219-6001']);
+
+    for (const term of ['30.123.456', '30123456', '30 123 456']) {
+      const result = await orderService.listAdminOrders({ search: term });
+      expect(result.items.map((item) => item.orderNumber)).toEqual(['PP-20261219-6001']);
+    }
+
+    for (const term of ['011 3475-0981', '01134750981', '+54 9 11 3475-0981', '3475-0981']) {
+      const result = await orderService.listAdminOrders({ search: term });
+      expect(result.items.map((item) => item.orderNumber)).toEqual(['PP-20261219-6001']);
+    }
+
+    const byEmail = await orderService.listAdminOrders({ search: 'BRUNO@example.com' });
+    expect(byEmail.items.map((item) => item.orderNumber)).toEqual(['PP-20261219-6002']);
+
+    const noMatch = await orderService.listAdminOrders({ search: '99.999.999' });
+    expect(noMatch.items).toHaveLength(0);
   });
 });
 

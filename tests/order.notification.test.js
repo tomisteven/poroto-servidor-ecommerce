@@ -1,4 +1,4 @@
-const {
+﻿const {
   buildNewOrderNotification,
   buildNewSubscriptionNotification,
   resolveOrderNotificationRecipient,
@@ -53,7 +53,7 @@ describe('aviso de nuevo pedido al local', () => {
   test('usa el email configurado para avisos de pedidos', () => {
     const recipient = resolveOrderNotificationRecipient({
       business: {
-        email: 'hola@porotopetshop.com',
+        email: 'porotopetshop@gmail.com',
         orderNotificationEmail: 'porotopetshop@gmail.com',
       },
     });
@@ -64,7 +64,7 @@ describe('aviso de nuevo pedido al local', () => {
     const settings = {
       business: {
         name: 'Poroto Petshop',
-        email: 'hola@porotopetshop.com',
+        email: 'porotopetshop@gmail.com',
         orderNotificationEmail: 'porotopetshop@gmail.com',
       },
     };
@@ -95,7 +95,7 @@ describe('aviso de nuevo pedido al local', () => {
   test('arma el aviso de nueva suscripción con su número y plan', () => {
     const settings = {
       business: {
-        email: 'hola@porotopetshop.com',
+        email: 'porotopetshop@gmail.com',
         orderNotificationEmail: 'porotopetshop@gmail.com',
       },
     };

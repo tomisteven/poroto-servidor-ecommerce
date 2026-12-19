@@ -135,9 +135,32 @@ function digitsOnly(value) {
   return String(value || '').replace(/\D/g, '');
 }
 
+const PRODUCTION_SITE_HOSTS = new Set(['porotopetshop.com.ar', 'www.porotopetshop.com.ar']);
+
 function getSiteBaseUrl(siteUrl = '') {
-  const configured = String(siteUrl || (env.CLIENT_URL || '').split(',')[0] || '').trim();
-  return (configured || DEFAULT_SITE_URL).replace(/\/+$/, '');
+  const raw = String(siteUrl || env.CLIENT_URL || '');
+  const candidates = raw
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  let configured = candidates[0] || '';
+
+  if (env.NODE_ENV === 'production') {
+    configured =
+      candidates.find((value) => {
+        try {
+          const url = new URL(value);
+          return url.protocol === 'https:' && PRODUCTION_SITE_HOSTS.has(url.hostname.toLowerCase());
+        } catch (error) {
+          return false;
+        }
+      }) || DEFAULT_SITE_URL;
+  } else if (!configured) {
+    configured = DEFAULT_SITE_URL;
+  }
+
+  const base = /^https?:\/\//i.test(configured) ? configured : DEFAULT_SITE_URL;
+  return base.replace(/\/+$/, '');
 }
 
 function buildOrderUrl(order, siteUrl = '') {
@@ -433,7 +456,7 @@ function buildPaymentInfoLines(order, settings = {}) {
 function buildTrackingCalloutHtml(trackingUrl) {
   return `<div style="margin:20px 0 0;padding:16px 18px;border-radius:14px;background:#fff7e8;border:1px solid #f4ddb3;font-family:${EMAIL_FONT};font-size:14px;line-height:1.6;color:#7a4300;">
     <strong style="display:block;font-size:14px;color:${EMAIL_INK};margin-bottom:3px;">Seguí tu pedido en tiempo real</strong>
-    <span style="display:block;">Desde el seguimiento ves el estado actualizado, el historial con fechas, tus productos, el pago y la entrega. No necesitás crear una cuenta.</span>
+    <span style="display:block;">Desde el seguimiento ves el estado actualizado, el historial con fechas, tus productos, el pago y la entrega. Hacé clic y se abre directo, sin tener que ingresar ningún dato.</span>
     <span style="display:block;margin-top:8px;word-break:break-all;"><a href="${escapeHtml(trackingUrl)}" style="color:#8a4300;font-weight:700;text-decoration:underline;">${escapeHtml(trackingUrl)}</a></span>
   </div>`;
 }

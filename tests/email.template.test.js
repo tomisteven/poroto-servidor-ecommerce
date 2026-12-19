@@ -1,4 +1,4 @@
-const {
+﻿const {
   buildStatusChangeEmail,
   buildOrderConfirmationEmail,
   buildPaymentReceivedEmail,
@@ -12,7 +12,7 @@ function sampleSettings(overrides = {}) {
     ...overrides,
     business: {
       name: 'Poroto Petshop',
-      email: 'hola@porotopetshop.com',
+      email: 'porotopetshop@gmail.com',
       phone: '+54 11 6258-9131',
       whatsapp: '5491162589131',
       address: 'Av. Juan B. Justo 4394',
@@ -166,7 +166,8 @@ describe('emails transaccionales con marca', () => {
     expect(paid.subject).toBe('Pago confirmado del pedido PP-20261219-4821');
     expect(paid.html).toContain('¡Recibimos tu pago!');
     expect(paid.html).toContain('Estado del pago:</strong> Aprobado');
-    expect(paid.html).toContain('https://porotopetshop.com.ar/seguimiento/PP-20261219-4821');
+    expect(paid.html).toContain('https://porotopetshop.com.ar/seguimiento/PP-20261219-4821?email=sofia%40example.com');
+    expect(paid.html).toContain('sin tener que ingresar ningún dato');
 
     const failed = buildPaymentFailedEmail({
       order: sampleOrder({ status: 'pendiente_pago', paymentStatus: 'rechazado' }),
@@ -179,7 +180,7 @@ describe('emails transaccionales con marca', () => {
     expect(failed.html).toContain('No pudimos procesar tu pago');
     expect(failed.html).toContain('Fondos insuficientes');
     expect(failed.html).toContain('Ver mi pedido');
-    expect(failed.html).toContain('https://porotopetshop.com.ar/seguimiento/PP-20261219-4821');
+    expect(failed.html).toContain('https://porotopetshop.com.ar/seguimiento/PP-20261219-4821?email=sofia%40example.com');
   });
 
   test('escapa HTML en los datos del cliente y del pedido', () => {
