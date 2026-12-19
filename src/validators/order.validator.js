@@ -50,6 +50,7 @@ const orderSchema = z.object({
   deliveryMethod: z.enum(['pickup', 'delivery']),
   shipping: addressSchema.optional().default({}),
   paymentMethod: z.enum(PAYMENT_METHODS),
+  mpFlow: z.enum(['checkout', 'card']).optional().default('checkout'),
   couponCode: optionalString(40),
   notes: optionalString(1000),
 });

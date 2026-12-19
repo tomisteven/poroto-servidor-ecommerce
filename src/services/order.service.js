@@ -473,6 +473,7 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
   const paymentMethod = PAYMENT_METHODS.includes(payload.paymentMethod)
     ? payload.paymentMethod
     : 'transferencia';
+  const mpFlow = payload.mpFlow === 'card' ? 'card' : 'checkout';
   const isWhatsapp = paymentMethod === 'whatsapp';
   const customer = normalizeCustomer(payload.customer, { requireEmail: !isWhatsapp });
   const lines = await resolveItems(payload.items, settings);
@@ -509,6 +510,13 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
   if (paymentMethod === 'mercadopago' && !isMercadoPagoConfigured()) {
     throw new AppError(
       'Mercado Pago no está disponible en este momento. Elegí transferencia o efectivo.',
+      503,
+      'PAYMENT_NOT_CONFIGURED'
+    );
+  }
+  if (paymentMethod === 'mercadopago' && mpFlow === 'card' && !hasMercadoPagoBricks()) {
+    throw new AppError(
+      'El pago con tarjeta en la tienda no está disponible. Probá pagando desde Mercado Pago.',
       503,
       'PAYMENT_NOT_CONFIGURED'
     );
@@ -620,10 +628,11 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
 
   let paymentResult = null;
   if (paymentMethod === 'mercadopago') {
-    if (hasMercadoPagoBricks()) {
+    if (mpFlow === 'card') {
       // Checkout transparente: el cliente carga la tarjeta en la tienda, sin cuenta de Mercado Pago.
       paymentResult = { mode: 'brick', publicKey: getMercadoPagoPublicKey() };
     } else {
+      // Checkout Pro: redirige al sitio de Mercado Pago (cuenta, saldo o tarjetas guardadas).
       try {
         paymentResult = await createPreference({ order, siteUrl, notificationUrl });
         order.payment.preferenceId = paymentResult.preferenceId;
@@ -690,9 +699,9 @@ function buildInstructions(order, settings, shipping) {
 
   return {
     title: 'Mercado Pago',
-    text: hasMercadoPagoBricks()
-      ? 'Ingresá los datos de tu tarjeta para completar el pago.'
-      : 'Completá el pago en Mercado Pago para confirmar tu pedido.',
+    text: order.payment?.preferenceId
+      ? 'Completá el pago en Mercado Pago para confirmar tu pedido.'
+      : 'Ingresá los datos de tu tarjeta para completar el pago.',
     amount: order.totals.total,
     shippingText: shipping?.estimatedDeliveryText || '',
   };
