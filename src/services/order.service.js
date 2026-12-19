@@ -725,7 +725,7 @@ async function cancelOrderForCustomer({ orderNumber, email, user }) {
   });
   await order.save();
 
-  sendStatusChange(order).catch(() => {});
+  await sendStatusChange(order);
   return order.toJSON();
 }
 
@@ -873,9 +873,17 @@ async function updateOrderStatus(id, { status, note, paymentStatus, internalNote
 
   await order.save();
 
-  if (status && status !== previousStatus) sendStatusChange(order).catch(() => {});
-  if (paymentStatus === 'aprobado' && previousPaymentStatus !== 'aprobado') {
-    sendPaymentReceived(order).catch(() => {});
+  const shouldSendStatus = Boolean(status && status !== previousStatus);
+  const shouldSendPayment =
+    paymentStatus === 'aprobado' && previousPaymentStatus !== 'aprobado';
+  if (shouldSendStatus && shouldSendPayment && order.status === 'pagado') {
+    // Si el panel marca pago aprobado y estado pagado a la vez, un solo aviso alcanza.
+    await sendPaymentReceived(order);
+  } else {
+    const emailJobs = [];
+    if (shouldSendStatus) emailJobs.push(sendStatusChange(order));
+    if (shouldSendPayment) emailJobs.push(sendPaymentReceived(order));
+    if (emailJobs.length) await Promise.allSettled(emailJobs);
   }
 
   return order.toJSON();
@@ -900,7 +908,7 @@ async function confirmPaymentByOrderNumber(orderNumber, paymentData = {}) {
   }
 
   await order.save();
-  if (paymentData.status === 'approved') sendPaymentReceived(order).catch(() => {});
+  if (paymentData.status === 'approved') await sendPaymentReceived(order);
   return order.toJSON();
 }
 
