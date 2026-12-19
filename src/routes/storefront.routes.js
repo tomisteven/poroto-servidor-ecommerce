@@ -11,6 +11,7 @@ const {
   couponValidateSchema,
   contactSchema,
   newsletterSchema,
+  cardPaymentSchema,
 } = require('../validators/order.validator');
 const { customSubscriptionSchema, planSubscriptionQuoteSchema, planSubscriptionSchema } = require('../validators/subscription.validator');
 const { chatSchema } = require('../validators/chat.validator');
@@ -69,6 +70,13 @@ router.post('/newsletter', checkoutLimiter, validate(newsletterSchema), storefro
 
 router.post('/orders', checkoutLimiter, optionalAuth, validate(orderSchema), orderController.create);
 router.get('/orders/:orderNumber', optionalAuth, orderController.get);
+router.post(
+  '/orders/:orderNumber/payment',
+  checkoutLimiter,
+  optionalAuth,
+  validate(cardPaymentSchema),
+  orderController.payWithCard
+);
 router.post(
   '/orders/:orderNumber/cancel',
   checkoutLimiter,

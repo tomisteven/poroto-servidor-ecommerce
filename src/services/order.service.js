@@ -6,7 +6,13 @@ const AppError = require('../utils/AppError');
 const { parsePagination, buildPagination } = require('../utils/pagination');
 const { quoteShipping, roundMoney } = require('./shipping.service');
 const { validateCoupon, consumeCoupon } = require('./coupon.service');
-const { isMercadoPagoConfigured, createPreference } = require('./payment.service');
+const {
+  isMercadoPagoConfigured,
+  hasMercadoPagoBricks,
+  getMercadoPagoPublicKey,
+  createPreference,
+  createCardPayment,
+} = require('./payment.service');
 const cloudinary = require('./cloudinary.service');
 const {
   sendOrderConfirmation,
@@ -614,26 +620,33 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
 
   let paymentResult = null;
   if (paymentMethod === 'mercadopago') {
-    try {
-      paymentResult = await createPreference({ order, siteUrl, notificationUrl });
-      order.payment.preferenceId = paymentResult.preferenceId;
-      await order.save();
-    } catch (error) {
-      await releaseOrderStock(order);
-      order.status = 'cancelado';
-      order.cancelledAt = new Date();
-      order.statusHistory.push({ status: 'cancelado', note: 'No se pudo iniciar el pago.' });
-      await order.save();
-      throw error;
+    if (hasMercadoPagoBricks()) {
+      // Checkout transparente: el cliente carga la tarjeta en la tienda, sin cuenta de Mercado Pago.
+      paymentResult = { mode: 'brick', publicKey: getMercadoPagoPublicKey() };
+    } else {
+      try {
+        paymentResult = await createPreference({ order, siteUrl, notificationUrl });
+        order.payment.preferenceId = paymentResult.preferenceId;
+        await order.save();
+      } catch (error) {
+        await releaseOrderStock(order);
+        order.status = 'cancelado';
+        order.cancelledAt = new Date();
+        order.statusHistory.push({ status: 'cancelado', note: 'No se pudo iniciar el pago.' });
+        await order.save();
+        throw error;
+      }
     }
   }
 
   // En Vercel las promesas sueltas pueden cancelarse al responder, por eso
   // esperamos los avisos (con timeouts acotados en el transporte SMTP).
-  await Promise.allSettled([
-    sendOrderConfirmation(order),
-    sendNewOrderNotification(order, { settings, siteUrl }),
-  ]);
+  // Los pedidos de Mercado Pago se avisan al local recién cuando el pago queda aprobado.
+  const notifications = [sendOrderConfirmation(order)];
+  if (paymentMethod !== 'mercadopago') {
+    notifications.push(sendNewOrderNotification(order, { settings, siteUrl }));
+  }
+  await Promise.allSettled(notifications);
 
   return {
     order: order.toJSON(),
@@ -677,7 +690,9 @@ function buildInstructions(order, settings, shipping) {
 
   return {
     title: 'Mercado Pago',
-    text: 'Completá el pago en Mercado Pago para confirmar tu pedido.',
+    text: hasMercadoPagoBricks()
+      ? 'Ingresá los datos de tu tarjeta para completar el pago.'
+      : 'Completá el pago en Mercado Pago para confirmar tu pedido.',
     amount: order.totals.total,
     shippingText: shipping?.estimatedDeliveryText || '',
   };
@@ -876,40 +891,167 @@ async function updateOrderStatus(id, { status, note, paymentStatus, internalNote
   const shouldSendStatus = Boolean(status && status !== previousStatus);
   const shouldSendPayment =
     paymentStatus === 'aprobado' && previousPaymentStatus !== 'aprobado';
+  const emailJobs = [];
   if (shouldSendStatus && shouldSendPayment && order.status === 'pagado') {
-    // Si el panel marca pago aprobado y estado pagado a la vez, un solo aviso alcanza.
-    await sendPaymentReceived(order);
+    // Si el panel marca pago aprobado y estado pagado a la vez, un solo aviso al cliente alcanza.
+    emailJobs.push(sendPaymentReceived(order));
   } else {
-    const emailJobs = [];
     if (shouldSendStatus) emailJobs.push(sendStatusChange(order));
     if (shouldSendPayment) emailJobs.push(sendPaymentReceived(order));
-    if (emailJobs.length) await Promise.allSettled(emailJobs);
   }
+  if (shouldSendPayment && order.paymentMethod === 'mercadopago') {
+    // El aviso de nuevo pedido al local se envía cuando el pago queda aprobado.
+    emailJobs.push(sendNewOrderNotification(order));
+  }
+  if (emailJobs.length) await Promise.allSettled(emailJobs);
 
   return order.toJSON();
 }
+
+const MP_REJECTED_STATUSES = new Set(['rejected', 'cancelled']);
+const MP_PENDING_STATUSES = new Set([
+  'pending',
+  'in_process',
+  'authorized',
+  'in_mediation',
+]);
 
 async function confirmPaymentByOrderNumber(orderNumber, paymentData = {}) {
   const order = await Order.findOne({ orderNumber });
   if (!order) throw new AppError('El pedido no existe.', 404, 'ORDER_NOT_FOUND');
 
-  order.paymentStatus = paymentData.status === 'approved' ? 'aprobado' : 'rechazado';
-  order.payment.paymentId = String(paymentData.id || paymentData.paymentId || '');
-  order.payment.provider = 'mercadopago';
-  if (paymentData.status === 'approved') {
-    order.payment.approvedAt = new Date();
-    if (order.status === 'pendiente_pago') order.status = 'pagado';
-    order.statusHistory.push({ status: 'pagado', note: 'Pago aprobado por Mercado Pago.' });
-  } else {
-    order.statusHistory.push({
-      status: order.status,
-      note: `Pago ${paymentData.status || 'rechazado'} en Mercado Pago.`,
-    });
+  const paymentId = String(paymentData.id || paymentData.paymentId || '').trim();
+  const mpStatus = String(paymentData.status || '').toLowerCase();
+
+  if (mpStatus === 'approved') {
+    const shouldMoveToPaid = order.status === 'pendiente_pago';
+    const update = {
+      $set: {
+        paymentStatus: 'aprobado',
+        'payment.paymentId': paymentId,
+        'payment.provider': 'mercadopago',
+        'payment.approvedAt': new Date(),
+        ...(shouldMoveToPaid ? { status: 'pagado' } : {}),
+      },
+      ...(shouldMoveToPaid
+        ? {
+            $push: {
+              statusHistory: {
+                status: 'pagado',
+                note: 'Pago aprobado por Mercado Pago.',
+                at: new Date(),
+              },
+            },
+          }
+        : {}),
+    };
+
+    // Transición atómica: si el webhook y la respuesta del checkout llegan juntos,
+    // solo uno de los dos confirma el pago y envía los correos.
+    const updated = await Order.findOneAndUpdate(
+      { _id: order._id, paymentStatus: { $ne: 'aprobado' } },
+      update,
+      { returnDocument: 'after' }
+    );
+    if (!updated) {
+      const current = await Order.findById(order._id);
+      return current ? current.toJSON() : order.toJSON();
+    }
+
+    const settings = await SiteSettings.findOne({ key: 'site' }).lean();
+    await Promise.allSettled([
+      sendPaymentReceived(updated),
+      sendNewOrderNotification(updated, { settings }),
+    ]);
+    return updated.toJSON();
   }
 
+  // Un pago ya aprobado no se degrada por notificaciones viejas o pendientes.
+  if (order.paymentStatus === 'aprobado') return order.toJSON();
+
+  if (MP_REJECTED_STATUSES.has(mpStatus)) {
+    order.paymentStatus = 'rechazado';
+    if (paymentId) order.payment.paymentId = paymentId;
+    order.statusHistory.push({
+      status: order.status,
+      note: `Pago rechazado en Mercado Pago (${paymentData.status_detail || paymentData.status || 'rechazado'}).`,
+    });
+    await order.save();
+    return order.toJSON();
+  }
+
+  if (MP_PENDING_STATUSES.has(mpStatus) || !mpStatus) {
+    if (paymentId) order.payment.paymentId = paymentId;
+    if (order.paymentStatus !== 'pendiente') order.paymentStatus = 'pendiente';
+    await order.save();
+    return order.toJSON();
+  }
+
+  order.paymentStatus = 'rechazado';
+  if (paymentId) order.payment.paymentId = paymentId;
+  order.statusHistory.push({
+    status: order.status,
+    note: `Pago en estado ${mpStatus} en Mercado Pago.`,
+  });
   await order.save();
-  if (paymentData.status === 'approved') await sendPaymentReceived(order);
   return order.toJSON();
+}
+
+async function payOrderWithCard({
+  orderNumber,
+  email = '',
+  user = null,
+  paymentData = {},
+  notificationUrl = '',
+}) {
+  if (!hasMercadoPagoBricks()) {
+    throw new AppError(
+      'El pago con tarjeta en la tienda no está disponible en este momento.',
+      503,
+      'PAYMENT_NOT_CONFIGURED'
+    );
+  }
+
+  const order = await findOrderForCustomer({ orderNumber, email, user });
+  if (order.paymentMethod !== 'mercadopago') {
+    throw new AppError(
+      'Este pedido no se paga con Mercado Pago.',
+      422,
+      'ORDER_NOT_MERCADOPAGO'
+    );
+  }
+  if (order.paymentStatus === 'aprobado') {
+    return {
+      status: 'approved',
+      alreadyPaid: true,
+      order: order.toJSON(),
+    };
+  }
+  if (order.status !== 'pendiente_pago') {
+    throw new AppError(
+      'El pedido ya no está pendiente de pago.',
+      409,
+      'ORDER_NOT_PAYABLE'
+    );
+  }
+  if (order.expiresAt && new Date(order.expiresAt).getTime() < Date.now()) {
+    throw new AppError(
+      'El pedido venció. Volvé a iniciar la compra para reservar el stock nuevamente.',
+      409,
+      'ORDER_EXPIRED'
+    );
+  }
+
+  const payment = await createCardPayment({ order, paymentData, notificationUrl });
+  const updated = await confirmPaymentByOrderNumber(orderNumber, payment);
+  const status = String(payment?.status || '').toLowerCase();
+  return {
+    status:
+      status === 'approved' ? 'approved' : MP_REJECTED_STATUSES.has(status) ? 'rejected' : 'pending',
+    statusDetail: payment?.status_detail || '',
+    paymentId: payment?.id ? String(payment.id) : '',
+    order: updated,
+  };
 }
 
 async function expirePendingOrders() {
@@ -948,6 +1090,7 @@ module.exports = {
   getAdminOrder,
   updateOrderStatus,
   confirmPaymentByOrderNumber,
+  payOrderWithCard,
   expirePendingOrders,
   releaseOrderStock,
   paymentLabel,

@@ -1,0 +1,232 @@
+const os = require('os');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+jest.mock('../src/services/email.service', () => ({
+  sendOrderConfirmation: jest.fn().mockResolvedValue({ sent: true }),
+  sendNewOrderNotification: jest.fn().mockResolvedValue({ sent: true }),
+  sendPaymentReceived: jest.fn().mockResolvedValue({ sent: true }),
+  sendStatusChange: jest.fn().mockResolvedValue({ sent: true }),
+}));
+
+jest.mock('../src/services/payment.service', () => ({
+  isMercadoPagoConfigured: jest.fn(() => true),
+  hasMercadoPagoBricks: jest.fn(() => true),
+  getMercadoPagoPublicKey: jest.fn(() => 'APP_USR-public-key'),
+  createPreference: jest.fn(),
+  createCardPayment: jest.fn(),
+}));
+
+const emailService = require('../src/services/email.service');
+const paymentService = require('../src/services/payment.service');
+
+let mongod;
+let Order;
+let SiteSettings;
+let orderService;
+
+function buildOrder(overrides = {}) {
+  return new Order({
+    orderNumber: overrides.orderNumber || 'PP-20261219-1001',
+    customer: {
+      firstName: 'Ana',
+      lastName: 'Pérez',
+      email: 'ana@example.com',
+      phone: '1123456789',
+    },
+    items: [
+      {
+        product: new mongoose.Types.ObjectId(),
+        name: 'Piedras sanitarias',
+        type: 'unit',
+        quantity: 1,
+        subtotal: 1000,
+        unitPrice: 1000,
+      },
+    ],
+    status: 'pendiente_pago',
+    deliveryMethod: 'pickup',
+    paymentMethod: 'mercadopago',
+    paymentStatus: 'pendiente',
+    totals: { subtotal: 1000, discount: 0, shipping: 0, total: 1000 },
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    ...overrides,
+  });
+}
+
+beforeAll(async () => {
+  mongod = await MongoMemoryServer.create();
+  await mongoose.connect(mongod.getUri('poroto-order-payment'), {
+    runtimeAdapters: { os },
+  });
+  Order = require('../src/models/Order');
+  SiteSettings = require('../src/models/SiteSettings');
+  orderService = require('../src/services/order.service');
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongod.stop();
+});
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await Order.deleteMany({});
+  await SiteSettings.deleteMany({});
+  await SiteSettings.create({
+    key: 'site',
+    business: { name: 'Poroto Petshop', email: 'hola@porotopetshop.com' },
+  });
+});
+
+describe('confirmación de pagos de Mercado Pago', () => {
+  test('aprueba el pago, marca el pedido como pagado y avisa una sola vez', async () => {
+    const order = await buildOrder().save();
+
+    const updated = await orderService.confirmPaymentByOrderNumber(order.orderNumber, {
+      id: 555,
+      status: 'approved',
+      status_detail: 'accredited',
+    });
+
+    expect(updated.status).toBe('pagado');
+    expect(updated.paymentStatus).toBe('aprobado');
+    expect(updated.payment.paymentId).toBe('555');
+    expect(updated.statusHistory.some((entry) => entry.status === 'pagado')).toBe(true);
+    expect(emailService.sendPaymentReceived).toHaveBeenCalledTimes(1);
+    expect(emailService.sendNewOrderNotification).toHaveBeenCalledTimes(1);
+
+    // Webhook o respuesta repetida: no vuelve a enviar correos.
+    const repeated = await orderService.confirmPaymentByOrderNumber(order.orderNumber, {
+      id: 555,
+      status: 'approved',
+      status_detail: 'accredited',
+    });
+    expect(repeated.status).toBe('pagado');
+    expect(emailService.sendPaymentReceived).toHaveBeenCalledTimes(1);
+    expect(emailService.sendNewOrderNotification).toHaveBeenCalledTimes(1);
+  });
+
+  test('un pago en proceso no rechaza el pedido ni envía correos', async () => {
+    const order = await buildOrder().save();
+
+    const updated = await orderService.confirmPaymentByOrderNumber(order.orderNumber, {
+      id: 777,
+      status: 'in_process',
+      status_detail: 'pending_contingency',
+    });
+
+    expect(updated.status).toBe('pendiente_pago');
+    expect(updated.paymentStatus).toBe('pendiente');
+    expect(emailService.sendPaymentReceived).not.toHaveBeenCalled();
+    expect(emailService.sendNewOrderNotification).not.toHaveBeenCalled();
+  });
+
+  test('un pago rechazado queda registrado sin avisar como pedido nuevo', async () => {
+    const order = await buildOrder().save();
+
+    const updated = await orderService.confirmPaymentByOrderNumber(order.orderNumber, {
+      id: 888,
+      status: 'rejected',
+      status_detail: 'cc_rejected_insufficient_amount',
+    });
+
+    expect(updated.status).toBe('pendiente_pago');
+    expect(updated.paymentStatus).toBe('rechazado');
+    expect(updated.statusHistory.at(-1).note).toContain('cc_rejected_insufficient_amount');
+    expect(emailService.sendPaymentReceived).not.toHaveBeenCalled();
+    expect(emailService.sendNewOrderNotification).not.toHaveBeenCalled();
+  });
+
+  test('un reintento aprobado después de un rechazo confirma el pedido', async () => {
+    const order = await buildOrder().save();
+    await orderService.confirmPaymentByOrderNumber(order.orderNumber, {
+      id: 889,
+      status: 'rejected',
+    });
+    const updated = await orderService.confirmPaymentByOrderNumber(order.orderNumber, {
+      id: 890,
+      status: 'approved',
+    });
+    expect(updated.status).toBe('pagado');
+    expect(updated.paymentStatus).toBe('aprobado');
+    expect(emailService.sendPaymentReceived).toHaveBeenCalledTimes(1);
+    expect(emailService.sendNewOrderNotification).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('pago con tarjeta desde el checkout', () => {
+  test('cobra el pedido con Mercado Pago y devuelve el resultado aprobado', async () => {
+    const order = await buildOrder({ orderNumber: 'PP-20261219-2002' }).save();
+    paymentService.createCardPayment.mockResolvedValue({
+      id: 999,
+      status: 'approved',
+      status_detail: 'accredited',
+    });
+
+    const result = await orderService.payOrderWithCard({
+      orderNumber: order.orderNumber,
+      email: 'ana@example.com',
+      paymentData: { token: 'tok_123456789' },
+      notificationUrl: 'https://api.porotopetshop.com.ar/api/payments/mercadopago/webhook',
+    });
+
+    expect(paymentService.createCardPayment).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('approved');
+    expect(result.order.status).toBe('pagado');
+    expect(result.order.paymentStatus).toBe('aprobado');
+    expect(emailService.sendPaymentReceived).toHaveBeenCalledTimes(1);
+    expect(emailService.sendNewOrderNotification).toHaveBeenCalledTimes(1);
+  });
+
+  test('devuelve rechazado y permite reintentar con otra tarjeta', async () => {
+    const order = await buildOrder({
+      orderNumber: 'PP-20261219-2003',
+      paymentStatus: 'rechazado',
+      statusHistory: [{ status: 'pendiente_pago', note: 'Pago rechazado' }],
+    }).save();
+    paymentService.createCardPayment.mockResolvedValue({
+      id: 1000,
+      status: 'rejected',
+      status_detail: 'cc_rejected_bad_filled_security_code',
+    });
+
+    const result = await orderService.payOrderWithCard({
+      orderNumber: order.orderNumber,
+      email: 'ana@example.com',
+      paymentData: { token: 'tok_123456780' },
+      notificationUrl: 'https://api.porotopetshop.com.ar/api/payments/mercadopago/webhook',
+    });
+
+    expect(result.status).toBe('rejected');
+    expect(result.statusDetail).toBe('cc_rejected_bad_filled_security_code');
+    expect(result.order.paymentStatus).toBe('rechazado');
+    expect(emailService.sendPaymentReceived).not.toHaveBeenCalled();
+    expect(emailService.sendNewOrderNotification).not.toHaveBeenCalled();
+  });
+
+  test('rechaza pagar un pedido ajeno o vencido antes de llamar a Mercado Pago', async () => {
+    const order = await buildOrder({ orderNumber: 'PP-20261219-2004' }).save();
+
+    await expect(
+      orderService.payOrderWithCard({
+        orderNumber: order.orderNumber,
+        email: 'otra@example.com',
+        paymentData: { token: 'tok_123456781' },
+      })
+    ).rejects.toMatchObject({ code: 'ORDER_FORBIDDEN' });
+
+    await Order.updateOne(
+      { _id: order._id },
+      { $set: { expiresAt: new Date(Date.now() - 1000) } }
+    );
+    await expect(
+      orderService.payOrderWithCard({
+        orderNumber: order.orderNumber,
+        email: 'ana@example.com',
+        paymentData: { token: 'tok_123456782' },
+      })
+    ).rejects.toMatchObject({ code: 'ORDER_EXPIRED' });
+    expect(paymentService.createCardPayment).not.toHaveBeenCalled();
+  });
+});

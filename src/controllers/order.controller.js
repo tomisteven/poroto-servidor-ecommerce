@@ -25,6 +25,18 @@ const get = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { order: data } });
 });
 
+const payWithCard = asyncHandler(async (req, res) => {
+  const notificationUrl = `${req.protocol}://${req.get('host')}/api/payments/mercadopago/webhook`;
+  const data = await orderService.payOrderWithCard({
+    orderNumber: req.params.orderNumber,
+    email: req.body?.email || '',
+    user: req.user || null,
+    paymentData: req.body?.payment || {},
+    notificationUrl,
+  });
+  res.json({ success: true, data });
+});
+
 const mine = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await orderService.listCustomerOrders(req.user, req.query) });
 });
@@ -48,4 +60,4 @@ const uploadReceipt = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { order } });
 });
 
-module.exports = { create, get, mine, cancel, uploadReceipt };
+module.exports = { create, get, payWithCard, mine, cancel, uploadReceipt };

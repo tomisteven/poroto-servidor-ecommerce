@@ -100,6 +100,35 @@ const orderStatusSchema = z.object({
   internalNotes: optionalString(2000),
 });
 
+const cardPaymentSchema = z.object({
+  email: customerEmailSchema.optional().default(''),
+  payment: z
+    .object({
+      token: z.string().trim().min(8, 'Token de tarjeta inválido').max(300),
+      payment_method_id: z.string().trim().min(2, 'Medio de pago inválido').max(60),
+      issuer_id: z
+        .union([z.string(), z.number()])
+        .optional()
+        .nullable()
+        .transform((value) => (value == null ? '' : String(value).trim())),
+      installments: z.coerce.number().int().min(1).max(36).default(1),
+      payer: z
+        .object({
+          email: z.union([z.literal(''), z.string().trim().email()]).optional().default(''),
+          identification: z
+            .object({
+              type: z.string().trim().max(20).optional().default(''),
+              number: z.string().trim().max(30).optional().default(''),
+            })
+            .optional()
+            .default({ type: '', number: '' }),
+        })
+        .optional()
+        .default({ email: '', identification: { type: '', number: '' } }),
+    })
+    .passthrough(),
+});
+
 module.exports = {
   orderSchema,
   shippingQuoteSchema,
@@ -107,4 +136,5 @@ module.exports = {
   contactSchema,
   newsletterSchema,
   orderStatusSchema,
+  cardPaymentSchema,
 };

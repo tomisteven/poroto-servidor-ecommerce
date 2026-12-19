@@ -1,6 +1,6 @@
 const SiteSettings = require('../models/SiteSettings');
 const ThemeSettings = require('../models/ThemeSettings');
-const { isMercadoPagoConfigured } = require('./payment.service');
+const { isMercadoPagoConfigured, hasMercadoPagoBricks } = require('./payment.service');
 
 async function getPublicSettings() {
   const [site, theme] = await Promise.all([
@@ -20,6 +20,7 @@ async function getPublicSettings() {
         payments: {
           ...site.payments,
           mercadopagoAvailable: isMercadoPagoConfigured(),
+          mercadopagoBricksAvailable: hasMercadoPagoBricks(),
         },
         checkout: site.checkout || { mode: 'online', whatsappMessage: '' },
         bulk: site.bulk,

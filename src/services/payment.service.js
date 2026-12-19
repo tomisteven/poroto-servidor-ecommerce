@@ -5,6 +5,14 @@ function isMercadoPagoConfigured() {
   return Boolean(env.MP_ACCESS_TOKEN);
 }
 
+function hasMercadoPagoBricks() {
+  return Boolean(env.MP_ACCESS_TOKEN && env.MP_PUBLIC_KEY);
+}
+
+function getMercadoPagoPublicKey() {
+  return env.MP_PUBLIC_KEY || '';
+}
+
 async function mercadoPagoRequest(path, options = {}) {
   if (!isMercadoPagoConfigured()) {
     throw new AppError(
@@ -113,6 +121,106 @@ async function createPreference({ order, siteUrl, notificationUrl }) {
     initPoint: preference.init_point,
     sandboxInitPoint: preference.sandbox_init_point,
   };
+}
+
+async function createCardPayment({ order, paymentData = {}, notificationUrl, idempotencyKey }) {
+  const crypto = require('crypto');
+  const formData =
+    paymentData && typeof paymentData.formData === 'object' && paymentData.formData
+      ? paymentData.formData
+      : paymentData || {};
+  const token = String(formData.token || '').trim();
+  const paymentMethodId = String(formData.payment_method_id || '').trim();
+  const installments = Math.min(Math.max(Math.round(Number(formData.installments) || 1), 1), 36);
+  const rawIssuerId = formData.issuer_id != null ? String(formData.issuer_id).trim() : '';
+  const issuerId = /^\d+$/.test(rawIssuerId) ? Number(rawIssuerId) : rawIssuerId;
+  const payer = formData.payer && typeof formData.payer === 'object' ? formData.payer : {};
+  const identification =
+    payer.identification && typeof payer.identification === 'object' ? payer.identification : {};
+  const email = String(order?.customer?.email || payer.email || '').trim().toLowerCase();
+  const idType = String(identification.type || 'DNI').trim().slice(0, 20) || 'DNI';
+  const idNumber = String(identification.number || order?.customer?.dni || '')
+    .replace(/[^\dA-Za-z]/g, '')
+    .slice(0, 20);
+  const amount = Number(order?.totals?.total);
+
+  if (!token) {
+    throw new AppError(
+      'No pudimos validar los datos de la tarjeta. Volvé a intentarlo.',
+      422,
+      'CARD_TOKEN_REQUIRED'
+    );
+  }
+  if (!paymentMethodId) {
+    throw new AppError(
+      'No pudimos identificar la tarjeta. Probá con otra tarjeta.',
+      422,
+      'CARD_METHOD_REQUIRED'
+    );
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError(
+      'El pedido no tiene un monto válido para cobrar.',
+      422,
+      'INVALID_ORDER_AMOUNT'
+    );
+  }
+  if (!email) {
+    throw new AppError(
+      'El pedido necesita un email de pagador.',
+      422,
+      'PAYER_EMAIL_REQUIRED'
+    );
+  }
+  if (!idNumber) {
+    throw new AppError(
+      'Ingresá el DNI del titular de la tarjeta.',
+      422,
+      'PAYER_IDENTIFICATION_REQUIRED'
+    );
+  }
+
+  const body = {
+    transaction_amount: roundMoney(amount),
+    token,
+    description: `Pedido ${order.orderNumber} · Poroto Petshop`.slice(0, 255),
+    installments,
+    payment_method_id: paymentMethodId,
+    ...(issuerId ? { issuer_id: issuerId } : {}),
+    payer: {
+      email,
+      first_name: order?.customer?.firstName || undefined,
+      last_name: order?.customer?.lastName || undefined,
+      identification: {
+        type: idType,
+        number: idNumber,
+      },
+    },
+    external_reference: order.orderNumber,
+    statement_descriptor: 'POROTO PETSHOP',
+    notification_url: notificationUrl || getWebhookUrl(),
+    metadata: {
+      orderId: String(order._id || ''),
+      orderNumber: order.orderNumber,
+    },
+  };
+
+  const key =
+    idempotencyKey ||
+    crypto
+      .createHash('sha256')
+      .update(`${order._id || order.orderNumber}:${token}`)
+      .digest('hex');
+
+  return mercadoPagoRequest('/v1/payments', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': key },
+    body: JSON.stringify(body),
+  });
+}
+
+function roundMoney(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
 }
 
 async function getPayment(paymentId) {
@@ -364,7 +472,10 @@ function verifyWebhookSignature({
 
 module.exports = {
   isMercadoPagoConfigured,
+  hasMercadoPagoBricks,
+  getMercadoPagoPublicKey,
   createPreference,
+  createCardPayment,
   getPayment,
   createPreapproval,
   getPreapproval,
