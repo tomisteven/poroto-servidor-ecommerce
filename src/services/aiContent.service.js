@@ -80,28 +80,88 @@ function parseJsonResponse(raw) {
 
 function buildMessages({ kind, title, prompt, imageUrl }) {
   const isPost = kind === 'post';
+  const postDesignSystem = [
+    'Sistema de diseño editorial permitido (usá SOLO estas clases; prohibido style inline, id, data-* y cualquier otra clase):',
+    '1) Intro: <p class="blog-lead">Dos o tres oraciones con gancho, qué va a encontrar y por qué le sirve.</p> (primer elemento del contenido).',
+    '2) Tarjetas: <div class="blog-grid blog-grid-2"> (o blog-grid-3) con 2 o 3 <div class="blog-card is-mint"> (colores alternativos: is-warm, is-lilac, is-rose, sin clase de color). Cada tarjeta lleva <h3>, <p> y opcionalmente <ul> o <strong>.',
+    '3) Destacados: <div class="blog-callout is-teal"><strong>Título breve</strong><p>Texto.</p></div> (variantes: is-warm, is-alert, is-purple, sin variante). Puede llevar lista <ul>.',
+    '4) Estadísticas: <div class="blog-stat-grid"> con 3 o 4 tarjetas así: <div class="blog-stat is-orange"><span class="blog-stat-value">73%</span><span class="blog-stat-label">Etiqueta de 3 a 7 palabras</span></div>. Colores alternativos: is-teal, is-purple, is-coral, sin clase de color.',
+    '5) Gráfico de barras: <div class="blog-chart"><p class="blog-chart-title">Título del gráfico</p><div class="blog-bar-row"><span class="blog-bar-label">Etiqueta</span><progress class="blog-progress is-teal" value="73" max="100">73%</progress><span class="blog-bar-value">73%</span></div> ... 4 a 6 filas ... <p class="blog-chart-note">Valores orientativos basados en recomendaciones generales.</p></div>. Colores de barra: is-orange, is-teal, is-purple, is-coral, is-ink. value y max numéricos entre 0 y 100; el texto dentro de progress y el blog-bar-value deben coincidir con el valor.',
+    '6) Pasos: <ol class="blog-steps"><li><strong>Título del paso</strong><p>Explicación de 1 o 2 oraciones.</p></li></ol>.',
+    '7) Línea de tiempo: <div class="blog-timeline"><div class="blog-timeline-item"><span class="blog-timeline-day">Día 1</span><div class="blog-timeline-body"><strong>Título</strong><p>Texto.</p></div></div>...</div>.',
+    '8) Tabla: <div class="blog-table-wrap"><table><thead><tr><th>Columna</th></tr></thead><tbody><tr><td>Dato</td></tr></tbody></table></div>.',
+    '9) Checklist: <ul class="blog-checklist"><li>Ítem concreto.</li></ul> (variante de alerta: blog-checklist is-warning).',
+    '10) Preguntas frecuentes: <div class="blog-faq"><details><summary>¿Pregunta concreta?</summary><p>Respuesta de 2 o 3 oraciones.</p></details></div>.',
+    '11) Cita: <blockquote><p>Frase.</p><cite>Atribución genérica</cite></blockquote>.',
+    '12) Separador: <hr>.',
+  ].join(' ');
+
   const system = [
-    'Sos redactor/a de contenidos y SEO para Poroto Petshop, un petshop de Buenos Aires, Argentina.',
-    'Escribís en español rioplatense neutro, claro, cálido y profesional.',
-    'No inventes precios, promociones, direcciones, teléfonos ni datos comerciales que no se te den.',
+    'Sos redactor/a de contenidos, diseño editorial web y SEO para Poroto Petshop, un petshop de Buenos Aires, Argentina.',
+    'Escribís SIEMPRE en español rioplatense con voseo (vos): "tenés", "podés", "elegí", "fijate", "compará", "consultá", "aprendé", "sumá", "evitá". Nunca uses "tú", "vosotros" ni imperativos como "elige", "aprende", "consulta", "presta atención".',
+    'Tono claro, cálido, profesional, cercano y concreto. Nada de relleno ni frases hechas.',
+    'No inventes precios, promociones, direcciones, teléfonos, marcas, estudios, encuestas ni datos comerciales que no se te den.',
+    'No des diagnósticos ni tratamientos veterinarios: promové la consulta al veterinario cuando corresponda.',
     'Devolvés únicamente JSON válido, sin markdown, sin bloques de código y sin explicaciones.',
     isPost
       ? 'El JSON debe tener exactamente estas claves: title, excerpt, content, categories, tags, readingMinutes, metaTitle, metaDescription.'
       : 'El JSON debe tener exactamente estas claves: title, excerpt, content, metaTitle, metaDescription.',
-    'content debe ser HTML semántico sanitizable usando solo p, h2, h3, ul, ol, li, strong, em y blockquote.',
-    'No incluyas enlaces, URLs, dominios, correos electrónicos ni etiquetas <a> en content.',
-    'No incluyas html, head, body, style, script, h1 ni imágenes dentro de content.',
+    isPost
+      ? 'content debe ser HTML semántico sanitizable, listo para renderizar como una nota web moderna, innovadora y muy fácil de escanear. Podés usar SOLO estas etiquetas: p, h2, h3, ul, ol, li, strong, em, blockquote, cite, table, thead, tbody, tr, th, td, section, div, span, details, summary, mark, small, progress, time, hr.'
+      : 'content debe ser HTML semántico sanitizable usando solo p, h2, h3, ul, ol, li, strong, em y blockquote.',
+    isPost
+      ? 'No incluyas html, head, body, style, script, h1, iframes, formularios, enlaces <a>, URLs, dominios, correos electrónicos ni etiquetas <img> dentro de content.'
+      : 'No incluyas enlaces, URLs, dominios, correos electrónicos ni etiquetas <a> en content.',
+    isPost ? postDesignSystem : 'No incluyas html, head, body, style, script, h1 ni imágenes dentro de content.',
   ].join(' ');
 
   const instructions = [
     isPost
-      ? 'Escribí un artículo de blog útil y original de entre 700 y 1100 palabras, con subtítulos, listas y una introducción y cierre claros.'
+      ? 'Escribí una nota de blog original, útil y atrapante, extensa y bien desarrollada (entre 1300 y 1700 palabras reales, mínimo 1300), con 6 a 8 secciones h2, ejemplos cotidianos concretos, datos curiosos y un cierre con idea principal. Desarrollá cada sección con 2 o 3 párrafos completos además de los componentes visuales; no entregues una versión resumida.'
       : 'Escribí el contenido de una página institucional de entre 350 y 650 palabras, con una introducción y secciones bien organizadas.',
     isPost
-      ? 'categories debe ser un array de 1 a 3 categorías breves. tags debe ser un array de 3 a 6 etiquetas breves. readingMinutes debe ser un número entero.'
+      ? 'La nota debe verse como un especial web interactivo. Incluí OBLIGATORIAMENTE todos estos bloques, con la sintaxis exacta del sistema de diseño: (1) primer elemento <p class="blog-lead"> con gancho; (2) al menos un <div class="blog-chart"> con 4 a 6 filas <div class="blog-bar-row"> y progress; (3) un <div class="blog-stat-grid"> con 3 o 4 estadísticas; (4) al menos dos <div class="blog-callout"> de colores distintos; (5) un <div class="blog-grid blog-grid-2"> con 2 o 3 <div class="blog-card"> de colores distintos (por ejemplo mito vs realidad, señales de alerta vs normales, casos frecuentes); (6) al menos dos de estos tres recursos: una tabla en <div class="blog-table-wrap"> con 3 a 5 filas de datos concretos, una lista <ol class="blog-steps"> con 4 a 6 pasos, o una <div class="blog-timeline"> con 4 a 6 hitos; (7) una lista <ul class="blog-checklist"> con 5 a 7 ítems; (8) una sección de preguntas frecuentes con <h2>Preguntas frecuentes</h2> y <div class="blog-faq"> con 3 <details><summary>¿...?</summary><p>...</p></details>; (9) un cierre con h2 con título propio y recomendación práctica + recordatorio de consultar al veterinario.'
       : '',
-    'El excerpt debe resumir el contenido en 1 o 2 frases.',
-    'metaTitle debe tener como máximo 70 caracteres y metaDescription como máximo 180 caracteres.',
+    isPost
+      ? [
+          'Esquema OBLIGATORIO del HTML (respetá estos class; reemplazá cada corchete por contenido real, específico y desarrollado; no borres ningún bloque):',
+          '<p class="blog-lead">[Gancho de 2 o 3 oraciones]</p>',
+          '<h2>[Título de sección 1, con pregunta o beneficio concreto]</h2>',
+          '<p>[Párrafo desarrollado de 3 o 4 oraciones]</p>',
+          '<div class="blog-stat-grid"><div class="blog-stat is-orange"><span class="blog-stat-value">[valor]</span><span class="blog-stat-label">[etiqueta breve]</span></div><div class="blog-stat is-teal">[igual, con otro valor]</div><div class="blog-stat is-purple">[igual, con otro valor]</div></div>',
+          '<h2>[Título de sección 2]</h2>',
+          '<p>[Párrafo desarrollado]</p>',
+          '<div class="blog-chart"><p class="blog-chart-title">[Título del gráfico]</p><div class="blog-bar-row"><span class="blog-bar-label">[Etiqueta]</span><progress class="blog-progress is-orange" value="[número 0-100]" max="100">[valor]%</progress><span class="blog-bar-value">[valor]%</span></div>[4 a 6 filas como la anterior, alternando is-orange, is-teal, is-purple, is-coral]<p class="blog-chart-note">Valores orientativos basados en recomendaciones generales.</p></div>',
+          '<h2>[Título de sección 3]</h2>',
+          '<div class="blog-grid blog-grid-2"><div class="blog-card is-mint"><h3>[Título]</h3><p>[Texto]</p></div><div class="blog-card is-rose"><h3>[Título]</h3><p>[Texto]</p></div></div>',
+          '<div class="blog-callout is-teal"><strong>[Título]</strong><p>[Texto]</p></div>',
+          '<div class="blog-callout is-warm"><strong>[Título]</strong><p>[Texto]</p></div>',
+          '<h2>[Título de sección 4]</h2>',
+          '<div class="blog-table-wrap"><table><thead><tr><th>[Columna]</th><th>[Columna]</th><th>[Columna]</th></tr></thead><tbody><tr><td>[Dato concreto]</td><td>[Dato]</td><td>[Dato]</td></tr>[3 a 5 filas]</tbody></table></div>',
+          '<h2>[Título de sección 5]</h2>',
+          '<ol class="blog-steps"><li><strong>[Paso]</strong><p>[Explicación de 1 o 2 oraciones]</p></li>[4 a 6 pasos]</ol>',
+          '<h2>[Título de sección 6]</h2>',
+          '<ul class="blog-checklist"><li>[Ítem concreto]</li>[5 a 7 ítems]</ul>',
+          '<h2>Preguntas frecuentes</h2>',
+          '<div class="blog-faq"><details><summary>¿[Pregunta]?</summary><p>[Respuesta de 2 o 3 oraciones]</p></details>[3 preguntas]</div>',
+          '<h2>[Título de cierre con recomendación práctica]</h2>',
+          '<p>[Cierre con idea principal y recordatorio de consultar al veterinario]</p>',
+        ].join('\n')
+      : '',
+    isPost
+      ? 'Extensión: la nota completa debe tener entre 1300 y 1700 palabras reales. Cada sección h2 debe desarrollar entre 160 y 220 palabras: escribí 2 o 3 párrafos de 4 a 6 oraciones por sección (antes y después de los componentes) además del bloque que corresponda; si una sección tiene un solo párrafo corto, está incompleta. No resumas ni acortes: desarrollá cada idea con explicaciones, ejemplos cotidianos y detalles prácticos. Estilo: negritas estratégicas con <strong>, listas solo cuando aportan claridad y títulos h2 con preguntas o beneficios concretos (por ejemplo "¿Qué mira primero un veterinario?"). No uses títulos genéricos como "Introducción", "Cierre", "Conclusión" ni "Recomendaciones prácticas". No uses marcadores vagos como "Marca A", "Marca B", "Producto X", "Alimento A" o "Ejemplo 1": usá casos verosímiles y concretos (por ejemplo "una bolsa de 3 kg" frente a "una de 15 kg"). Evitá repetir ideas entre secciones.'
+      : '',
+    isPost
+      ? 'Los valores de blog-stat-grid y del gráfico deben ser cifras verosímiles y útiles que se desprendan del tema (porcentajes típicos de composición, rangos de porciones, temperaturas, proporciones), presentadas como orientativas; nunca inventes resultados de encuestas, estudios ni porcentajes de personas o mascotas.'
+      : '',
+    isPost
+      ? 'Los porcentajes, rangos y estadísticas deben ser orientativos y basados en conocimiento general del cuidado de mascotas; aclaralo en el texto o en blog-chart-note. No inventes estudios, encuestas, marcas, precios ni fuentes formales.'
+      : '',
+    isPost
+      ? 'categories debe ser un array de 1 a 3 categorías breves. tags debe ser un array de 4 a 6 etiquetas breves en minúsculas. readingMinutes debe ser un número entero acorde a la extensión.'
+      : '',
+    'El excerpt debe resumir el contenido en 1 o 2 frases atractivas, en voseo y sin repetir el título.',
+    'metaTitle debe tener como máximo 70 caracteres, sin el nombre del petshop, con la palabra clave principal al inicio. metaDescription debe tener entre 120 y 180 caracteres, en voseo, con una promesa concreta.',
     imageUrl
       ? 'La imagen adjunta es la portada. Usala como referencia de tema y tono; no la describas literalmente salvo que sea necesario.'
       : '',
@@ -222,8 +282,9 @@ async function generateContent({ kind = 'post', title = '', prompt = '', imageUr
     content,
     categories: isPost ? stringArray(parsed.categories, 3, 80) : [],
     tags: isPost ? stringArray(parsed.tags, 6, 80) : [],
-    readingMinutes:
-      Number.isFinite(readingMinutes) && readingMinutes > 0
+    readingMinutes: isPost
+      ? estimateMinutes
+      : Number.isFinite(readingMinutes) && readingMinutes > 0
         ? Math.min(60, Math.round(readingMinutes))
         : estimateMinutes,
     seo: {

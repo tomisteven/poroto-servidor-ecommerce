@@ -16,6 +16,7 @@ const allowedTags = [
   'h3',
   'h4',
   'blockquote',
+  'cite',
   'a',
   'img',
   'table',
@@ -25,6 +26,17 @@ const allowedTags = [
   'th',
   'td',
   'hr',
+  'section',
+  'div',
+  'span',
+  'figure',
+  'figcaption',
+  'details',
+  'summary',
+  'mark',
+  'small',
+  'progress',
+  'time',
 ];
 
 const options = {
@@ -32,6 +44,11 @@ const options = {
   allowedAttributes: {
     a: ['href', 'target', 'rel'],
     img: ['src', 'alt', 'title', 'width', 'height'],
+    progress: ['value', 'max'],
+    details: ['open'],
+    time: ['datetime'],
+    th: ['colspan', 'rowspan', 'scope'],
+    td: ['colspan', 'rowspan'],
     '*': ['class'],
   },
   allowedSchemes: ['http', 'https', 'mailto', 'tel'],

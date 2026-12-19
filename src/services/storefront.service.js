@@ -22,6 +22,19 @@ function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function accentInsensitivePattern(value) {
+  const classes = {
+    a: '[aá]',
+    e: '[eé]',
+    i: '[ií]',
+    o: '[oó]',
+    u: '[uúü]',
+    n: '[nñ]',
+    c: '[cç]',
+  };
+  return escapeRegex(String(value || '').trim()).replace(/[aeiounc]/gi, (char) => classes[char.toLowerCase()]);
+}
+
 function activeDateFilter(now = new Date()) {
   return {
     $and: [
@@ -924,16 +937,31 @@ async function getPageBySlug(slug) {
 async function listPosts(query = {}) {
   const { page, limit, skip } = parsePagination(query, { defaultLimit: 12, maxLimit: 30 });
   const filter = { status: 'publicado' };
-  if (query.category) filter.categories = query.category;
-  if (query.search) {
-    const escaped = escapeRegex(query.search);
-    filter.$or = [
-      { title: { $regex: escaped, $options: 'i' } },
-      { excerpt: { $regex: escaped, $options: 'i' } },
-    ];
+  const category = String(query.category || '').trim();
+  const tag = String(query.tag || '').trim();
+  const search = String(query.search || query.q || '').trim();
+
+  if (category) {
+    filter.categories = { $regex: `^${accentInsensitivePattern(category)}$`, $options: 'i' };
+  }
+  if (tag) filter.tags = { $regex: `^${accentInsensitivePattern(tag)}$`, $options: 'i' };
+  const terms = search.split(/\s+/).filter(Boolean).slice(0, 6);
+  if (terms.length) {
+    filter.$and = terms.map((term) => {
+      const pattern = accentInsensitivePattern(term);
+      return {
+        $or: [
+          { title: { $regex: pattern, $options: 'i' } },
+          { excerpt: { $regex: pattern, $options: 'i' } },
+          { content: { $regex: pattern, $options: 'i' } },
+          { categories: { $regex: pattern, $options: 'i' } },
+          { tags: { $regex: pattern, $options: 'i' } },
+        ],
+      };
+    });
   }
 
-  const [items, total] = await Promise.all([
+  const [items, total, facetPosts] = await Promise.all([
     Post.find(filter)
       .select('-content -draftContent')
       .populate('author', 'name')
@@ -942,7 +970,21 @@ async function listPosts(query = {}) {
       .limit(limit)
       .lean(),
     Post.countDocuments(filter),
+    Post.find({ status: 'publicado' }).select('categories tags').lean(),
   ]);
+
+  const categoryCounts = new Map();
+  const tagCounts = new Map();
+  facetPosts.forEach((post) => {
+    (post.categories || []).forEach((name) => {
+      const clean = String(name || '').trim();
+      if (clean) categoryCounts.set(clean, (categoryCounts.get(clean) || 0) + 1);
+    });
+    (post.tags || []).forEach((name) => {
+      const clean = String(name || '').trim();
+      if (clean) tagCounts.set(clean, (tagCounts.get(clean) || 0) + 1);
+    });
+  });
 
   return {
     items: items.map((post) => ({
@@ -957,6 +999,15 @@ async function listPosts(query = {}) {
       publishedAt: post.publishedAt,
       readingMinutes: post.readingMinutes || 0,
     })),
+    facets: {
+      total: facetPosts.length,
+      categories: [...categoryCounts.entries()]
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es')),
+      tags: [...tagCounts.entries()]
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es')),
+    },
     pagination: buildPagination(total, page, limit),
   };
 }
@@ -967,15 +1018,33 @@ async function getPostBySlug(slug) {
     .lean();
   if (!post) throw new AppError('El artículo no existe.', 404, 'POST_NOT_FOUND');
 
-  const related = await Post.find({
+  const categoryList = post.categories || [];
+  const baseRelatedFilter = {
     status: 'publicado',
     slug: { $ne: slug },
-    categories: { $in: post.categories || [] },
+    'seo.noindex': { $ne: true },
+  };
+  let related = await Post.find({
+    ...baseRelatedFilter,
+    ...(categoryList.length ? { categories: { $in: categoryList } } : {}),
   })
     .select('-content -draftContent')
     .sort('-publishedAt')
     .limit(3)
     .lean();
+
+  if (related.length < 3) {
+    const excludeIds = [post._id, ...related.map((item) => item._id)];
+    const fallback = await Post.find({
+      ...baseRelatedFilter,
+      _id: { $nin: excludeIds },
+    })
+      .select('-content -draftContent')
+      .sort('-publishedAt')
+      .limit(3 - related.length)
+      .lean();
+    related = [...related, ...fallback];
+  }
 
   return {
     post: {
@@ -989,6 +1058,7 @@ async function getPostBySlug(slug) {
       tags: post.tags || [],
       author: post.author?.name || '',
       publishedAt: post.publishedAt,
+      updatedAt: post.updatedAt || null,
       readingMinutes: post.readingMinutes || 0,
       seo: post.seo || {},
     },
@@ -998,7 +1068,9 @@ async function getPostBySlug(slug) {
       slug: item.slug,
       excerpt: item.excerpt || '',
       coverImage: publicImage(item.coverImage),
+      categories: item.categories || [],
       publishedAt: item.publishedAt,
+      readingMinutes: item.readingMinutes || 0,
     })),
   };
 }
