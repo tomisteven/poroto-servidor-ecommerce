@@ -21,6 +21,17 @@ const envSchema = z.object({
   MONGODB_MAX_IDLE_TIME_MS: optionalInt(1000, 600000, 30000),
   MONGODB_MAX_CONNECTING: optionalInt(1, 10, 2),
 
+  GOOGLE_MERCHANT_ACCOUNT_ID: z.string().optional().default(''),
+  GOOGLE_MERCHANT_DATA_SOURCE_ID: z.string().optional().default(''),
+  GOOGLE_MERCHANT_DEVELOPER_EMAIL: z.string().optional().default(''),
+  GOOGLE_APPLICATION_CREDENTIALS: z.string().optional().default(''),
+  GOOGLE_SERVICE_ACCOUNT_EMAIL: z.string().optional().default(''),
+  GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: z.string().optional().default(''),
+  GOOGLE_MERCHANT_FEED_LABEL: z.string().default('AR'),
+  GOOGLE_MERCHANT_CONTENT_LANGUAGE: z.string().default('es'),
+  GOOGLE_MERCHANT_CURRENCY: z.string().default('ARS'),
+  GOOGLE_MERCHANT_SITE_URL: z.string().url().default('https://porotopetshop.com.ar'),
+
   JWT_ACCESS_SECRET: z.string().min(16).default('dev-access-secret-change-me-please'),
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-refresh-secret-change-me-please'),
   JWT_ACCESS_EXPIRES: z.string().default('15m'),
