@@ -93,6 +93,14 @@ const geoLimiter = rateLimit({
   message,
 });
 
+const visitLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message,
+});
+
 module.exports = {
   apiLimiter,
   loginLimiter,
@@ -104,4 +112,5 @@ module.exports = {
   refreshLimiter,
   lookupLimiter,
   geoLimiter,
+  visitLimiter,
 };

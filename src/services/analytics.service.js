@@ -1,0 +1,370 @@
+const crypto = require('crypto');
+const env = require('../config/env');
+const PageView = require('../models/PageView');
+
+const TIME_ZONE = 'America/Argentina/Buenos_Aires';
+const IGNORED_PATH_PREFIXES = [
+  '/api',
+  '/admin',
+  '/_next',
+  '/carrito',
+  '/checkout',
+  '/cuenta',
+  '/pedido',
+  '/seguimiento',
+];
+const ASSET_PATH_RE =
+  /\.(?:ico|png|jpe?g|gif|webp|avif|svg|css|js|mjs|map|xml|txt|webmanifest|json|woff2?|ttf|eot)$/i;
+const BOT_USER_AGENT_RE =
+  /(?:bot\b|crawler|spider|crawl|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|pinterest|vkshare|telegrambot|discordbot|applebot|duckduckbot|baiduspider|yandexbot|semrushbot|ahrefsbot|mj12bot|dotbot|petalbot|headlesschrome|puppeteer|playwright|lighthouse|pagespeed|gtmetrix|curl\/|wget\/|python-requests|node-fetch|axios\/|go-http-client|postmanruntime|insomnia)/i;
+
+const SOURCE_RULES = [
+  [/^(?:.*\.)?google\.[a-z.]+$/, 'Google'],
+  [/^(?:.*\.)?bing\.com$/, 'Bing'],
+  [/^(?:.*\.)?duckduckgo\.com$/, 'DuckDuckGo'],
+  [/^(?:.*\.)?(?:search\.)?yahoo\.com$/, 'Yahoo'],
+  [/^(?:.*\.)?(?:instagram\.com|instagr\.am)$/, 'Instagram'],
+  [/^(?:.*\.)?(?:facebook\.com|fb\.com|fb\.me)$/, 'Facebook'],
+  [/^(?:.*\.)?(?:whatsapp\.com|wa\.me)$/, 'WhatsApp'],
+  [/^(?:.*\.)?(?:twitter\.com|x\.com|t\.co)$/, 'X (Twitter)'],
+  [/^(?:.*\.)?tiktok\.com$/, 'TikTok'],
+  [/^(?:.*\.)?(?:youtube\.com|youtu\.be)$/, 'YouTube'],
+  [/^(?:.*\.)?pinterest\.[a-z.]+$/, 'Pinterest'],
+  [/^(?:.*\.)?linkedin\.com$/, 'LinkedIn'],
+  [/^(?:.*\.)?threads\.(?:net|com)$/, 'Threads'],
+];
+
+const UTM_ALIASES = new Map([
+  ['ig', 'Instagram'],
+  ['instagram', 'Instagram'],
+  ['instagram.com', 'Instagram'],
+  ['fb', 'Facebook'],
+  ['facebook', 'Facebook'],
+  ['meta', 'Facebook'],
+  ['google', 'Google'],
+  ['google_ads', 'Google Ads'],
+  ['wa', 'WhatsApp'],
+  ['whatsapp', 'WhatsApp'],
+  ['tiktok', 'TikTok'],
+  ['email', 'Email'],
+  ['newsletter', 'Email'],
+  ['correo', 'Email'],
+]);
+
+const dayFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function dayKey(date = new Date()) {
+  const value = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(value.getTime())) return dayKey(new Date());
+  const parts = dayFormatter.formatToParts(value).reduce((result, part) => {
+    if (part.type !== 'literal') result[part.type] = part.value;
+    return result;
+  }, {});
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function clampDays(value) {
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return 30;
+  return Math.min(Math.max(parsed, 1), 365);
+}
+
+function addDays(day, offset) {
+  const base = Date.parse(`${day}T00:00:00Z`);
+  return new Date(base + offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function buildDayKeys(days, now = new Date()) {
+  const today = dayKey(now);
+  return Array.from({ length: days }, (_, index) => addDays(today, index - (days - 1)));
+}
+
+function normalizeTrackedPath(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  const withoutQuery = raw.split(/[?#]/)[0];
+  if (!withoutQuery.startsWith('/')) return '';
+
+  let path = withoutQuery.replace(/\/{2,}/g, '/');
+  if (path.length > 1) path = path.replace(/\/+$/, '');
+  if (!path || path.length > 300) return '';
+  if (/[\u0000-\u001f\u007f\s]/.test(path)) return '';
+
+  const lower = path.toLowerCase();
+  if (
+    IGNORED_PATH_PREFIXES.some(
+      (prefix) => lower === prefix || lower.startsWith(`${prefix}/`)
+    )
+  ) {
+    return '';
+  }
+  if (ASSET_PATH_RE.test(lower)) return '';
+  return path;
+}
+
+function parseHostnames(value) {
+  return String(value || '')
+    .split(',')
+    .map((item) => {
+      const raw = item.trim();
+      if (!raw) return '';
+      try {
+        return new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
+      } catch (error) {
+        return '';
+      }
+    })
+    .filter(Boolean);
+}
+
+function getOwnHostnames() {
+  return new Set([
+    ...parseHostnames(env.CLIENT_URL),
+    'porotopetshop.com.ar',
+    'api.porotopetshop.com.ar',
+  ]);
+}
+
+function parseReferrerHost(raw) {
+  try {
+    const url = new URL(String(raw || '').trim().slice(0, 1000));
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    return url.hostname.toLowerCase().replace(/^www\./, '').slice(0, 120);
+  } catch (error) {
+    return '';
+  }
+}
+
+function normalizeUtmSource(raw) {
+  const value = String(raw || '').trim().toLowerCase().slice(0, 80);
+  if (!value) return '';
+  const cleaned = value
+    .replace(/[^a-z0-9 _.-]/g, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  const compact = cleaned.replace(/\s+/g, '_');
+  if (UTM_ALIASES.has(cleaned)) return UTM_ALIASES.get(cleaned);
+  if (UTM_ALIASES.has(compact)) return UTM_ALIASES.get(compact);
+  const label = cleaned.replace(/\b\w/g, (char) => char.toUpperCase());
+  return label.slice(0, 60);
+}
+
+function resolveTrafficSource(rawReferrer, utmSource) {
+  const referrerHost = parseReferrerHost(rawReferrer);
+  const utm = normalizeUtmSource(utmSource);
+  if (utm) return { source: utm, referrerHost };
+  if (!referrerHost) return { source: 'Directo', referrerHost: '' };
+  if (getOwnHostnames().has(referrerHost)) return { source: 'Interno', referrerHost };
+  for (const [pattern, label] of SOURCE_RULES) {
+    if (pattern.test(referrerHost)) return { source: label, referrerHost };
+  }
+  return { source: referrerHost.slice(0, 80), referrerHost };
+}
+
+function classifySource(rawReferrer, utmSource) {
+  return resolveTrafficSource(rawReferrer, utmSource).source;
+}
+
+function isBotUserAgent(userAgent) {
+  const ua = String(userAgent || '').trim();
+  if (!ua) return true;
+  return BOT_USER_AGENT_RE.test(ua);
+}
+
+function detectDevice(userAgent) {
+  const ua = String(userAgent || '');
+  if (/ipad|tablet|playbook|silk|android(?!.*mobile)/i.test(ua)) return 'tablet';
+  if (/mobile|iphone|ipod|android|windows phone|blackberry|opera mini/i.test(ua)) {
+    return 'mobile';
+  }
+  if (!ua) return 'other';
+  return 'desktop';
+}
+
+function cleanHeaderText(value, maxLength = 100) {
+  let text = String(value ?? '').trim();
+  if (!text) return '';
+  try {
+    text = decodeURIComponent(text);
+  } catch (error) {
+    // Si viene mal codificado, lo usamos tal cual.
+  }
+  return text
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, maxLength);
+}
+
+function buildVisitorId(ip, userAgent) {
+  const salt = String(env.ANALYTICS_HASH_SALT || env.JWT_ACCESS_SECRET || 'poroto-analytics');
+  return crypto
+    .createHmac('sha256', salt)
+    .update(`${String(ip || '')}|${String(userAgent || '')}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+async function recordVisit({
+  path,
+  referrer = '',
+  utmSource = '',
+  userAgent = '',
+  ip = '',
+  country = '',
+  city = '',
+  now = new Date(),
+} = {}) {
+  const safePath = normalizeTrackedPath(path);
+  if (!safePath) return { recorded: false, reason: 'ignored_path' };
+  if (isBotUserAgent(userAgent)) return { recorded: false, reason: 'bot' };
+
+  const { source, referrerHost } = resolveTrafficSource(referrer, utmSource);
+  const document = await PageView.create({
+    path: safePath,
+    source,
+    referrerHost,
+    device: detectDevice(userAgent),
+    country: cleanHeaderText(country, 8).toUpperCase(),
+    city: cleanHeaderText(city, 100),
+    visitorId: buildVisitorId(ip, userAgent),
+    day: dayKey(now),
+  });
+
+  return { recorded: true, id: String(document._id) };
+}
+
+async function getSummary({ days = 30, now = new Date() } = {}) {
+  const safeDays = clampDays(days);
+  const dayKeys = buildDayKeys(safeDays, now);
+  const from = dayKeys[0];
+  const to = dayKeys[dayKeys.length - 1];
+  const match = { day: { $gte: from, $lte: to } };
+
+  const [dailyRows, visitorIds, topPageRows, sourceRows, deviceRows, locationRows] =
+    await Promise.all([
+      PageView.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: '$day',
+            pageViews: { $sum: 1 },
+            visitorSet: { $addToSet: '$visitorId' },
+          },
+        },
+        { $project: { pageViews: 1, visitors: { $size: '$visitorSet' } } },
+      ]),
+      PageView.distinct('visitorId', match),
+      PageView.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: '$path',
+            pageViews: { $sum: 1 },
+            visitorSet: { $addToSet: '$visitorId' },
+          },
+        },
+        { $project: { pageViews: 1, visitors: { $size: '$visitorSet' } } },
+        { $sort: { pageViews: -1, _id: 1 } },
+        { $limit: 12 },
+      ]),
+      PageView.aggregate([
+        { $match: match },
+        { $group: { _id: '$source', pageViews: { $sum: 1 } } },
+        { $sort: { pageViews: -1, _id: 1 } },
+        { $limit: 10 },
+      ]),
+      PageView.aggregate([
+        { $match: match },
+        { $group: { _id: '$device', pageViews: { $sum: 1 } } },
+        { $sort: { pageViews: -1, _id: 1 } },
+      ]),
+      PageView.aggregate([
+        {
+          $match: {
+            ...match,
+            $or: [{ country: { $nin: ['', null] } }, { city: { $nin: ['', null] } }],
+          },
+        },
+        {
+          $group: {
+            _id: { country: '$country', city: '$city' },
+            pageViews: { $sum: 1 },
+          },
+        },
+        { $sort: { pageViews: -1 } },
+        { $limit: 10 },
+      ]),
+    ]);
+
+  const dailyMap = new Map(dailyRows.map((row) => [row._id, row]));
+  const daily = dayKeys.map((date) => {
+    const row = dailyMap.get(date);
+    return {
+      date,
+      pageViews: row?.pageViews || 0,
+      visitors: row?.visitors || 0,
+    };
+  });
+
+  const current = dailyMap.get(to) || { pageViews: 0, visitors: 0 };
+  const totalPageViews = daily.reduce((total, day) => total + day.pageViews, 0);
+  const totalVisitors = visitorIds.length;
+
+  return {
+    days: safeDays,
+    from,
+    to,
+    totals: {
+      pageViews: totalPageViews,
+      visitors: totalVisitors,
+      avgDaily: safeDays ? Math.round((totalPageViews / safeDays) * 10) / 10 : 0,
+      pagesPerVisitor: totalVisitors
+        ? Math.round((totalPageViews / totalVisitors) * 10) / 10
+        : 0,
+      todayPageViews: current.pageViews,
+      todayVisitors: current.visitors,
+    },
+    daily,
+    topPages: topPageRows.map((row) => ({
+      path: row._id,
+      pageViews: row.pageViews,
+      visitors: row.visitors,
+    })),
+    sources: sourceRows.map((row) => ({
+      source: row._id || 'Directo',
+      pageViews: row.pageViews,
+    })),
+    devices: deviceRows.map((row) => ({
+      device: row._id || 'other',
+      pageViews: row.pageViews,
+    })),
+    locations: locationRows.map((row) => ({
+      country: row._id?.country || '',
+      city: row._id?.city || '',
+      pageViews: row.pageViews,
+    })),
+  };
+}
+
+module.exports = {
+  TIME_ZONE,
+  dayKey,
+  clampDays,
+  buildDayKeys,
+  normalizeTrackedPath,
+  normalizeUtmSource,
+  classifySource,
+  resolveTrafficSource,
+  isBotUserAgent,
+  detectDevice,
+  buildVisitorId,
+  recordVisit,
+  getSummary,
+};

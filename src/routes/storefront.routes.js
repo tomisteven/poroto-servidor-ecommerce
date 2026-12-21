@@ -1,6 +1,7 @@
 const express = require('express');
 const storefrontController = require('../controllers/storefront.controller');
 const orderController = require('../controllers/order.controller');
+const analyticsController = require('../controllers/analytics.controller');
 const validate = require('../middlewares/validate');
 const { optionalAuth } = require('../middlewares/optionalAuth');
 const upload = require('../middlewares/upload');
@@ -13,6 +14,7 @@ const {
   refreshLimiter,
   lookupLimiter,
   geoLimiter,
+  visitLimiter,
 } = require('../middlewares/rateLimit');
 const {
   orderSchema,
@@ -24,6 +26,7 @@ const {
 } = require('../validators/order.validator');
 const { customSubscriptionSchema, planSubscriptionQuoteSchema, planSubscriptionSchema } = require('../validators/subscription.validator');
 const { chatSchema } = require('../validators/chat.validator');
+const { visitSchema } = require('../validators/analytics.validator');
 
 const router = express.Router();
 
@@ -72,6 +75,7 @@ router.post(
 router.get('/shipping/reverse-geocode', geoLimiter, storefrontController.reverseGeocode);
 router.get('/shipping/address-search', geoLimiter, storefrontController.addressSearch);
 router.post('/chat', chatLimiter, validate(chatSchema), storefrontController.chat);
+router.post('/visit', visitLimiter, validate(visitSchema), analyticsController.track);
 router.post('/shipping/quote', lookupLimiter, validate(shippingQuoteSchema), storefrontController.shippingQuote);
 router.post('/coupons/validate', lookupLimiter, validate(couponValidateSchema), storefrontController.validateCoupon);
 router.post('/contact', checkoutLimiter, validate(contactSchema), storefrontController.contact);

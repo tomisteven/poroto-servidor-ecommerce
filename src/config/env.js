@@ -40,6 +40,7 @@ const envSchema = z.object({
   COOKIE_DOMAIN: z.string().optional().default(''),
   ACCESS_COOKIE_MAX_AGE: z.coerce.number().int().positive().default(15 * 60 * 1000),
   REFRESH_COOKIE_MAX_AGE: z.coerce.number().int().positive().default(7 * 24 * 60 * 60 * 1000),
+  ANALYTICS_HASH_SALT: z.string().optional().default(''),
 
   ADMIN_NAME: z.string().default('Administrador'),
   ADMIN_EMAIL: z.string().email().default('admin@porotopetshop.com'),
