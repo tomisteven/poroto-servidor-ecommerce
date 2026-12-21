@@ -83,16 +83,18 @@ app.use(cookieParser());
 app.use(sanitizeRequest);
 
 // En Vercel cada invocación puede reutilizar la conexión; connectDB es idempotente.
-app.use(async (req, res, next) => {
+// Nos conectamos solo cuando entra una ruta /api y después del rate limit, así
+// escaneos, 404 o pedidos frenados no abren conexiones a MongoDB.
+const ensureDatabase = async (req, res, next) => {
   try {
     await connectDB();
     next();
   } catch (error) {
     next(error);
   }
-});
+};
 
-app.use('/api', apiLimiter, routes);
+app.use('/api', apiLimiter, ensureDatabase, routes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -3,12 +3,23 @@ const { z } = require('zod');
 
 require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
 
+function optionalInt(min, max, fallback) {
+  return z.preprocess(
+    (value) => (value === '' || value === undefined || value === null ? undefined : value),
+    z.coerce.number().int().min(min).max(max).default(fallback)
+  );
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(5000),
   CLIENT_URL: z.string().default('http://localhost:3000'),
   SERVER_PUBLIC_URL: z.string().optional().default(''),
   MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/poroto-petshop'),
+  MONGODB_MAX_POOL_SIZE: optionalInt(1, 100, 5),
+  MONGODB_MIN_POOL_SIZE: optionalInt(0, 100, 0),
+  MONGODB_MAX_IDLE_TIME_MS: optionalInt(1000, 600000, 30000),
+  MONGODB_MAX_CONNECTING: optionalInt(1, 10, 2),
 
   JWT_ACCESS_SECRET: z.string().min(16).default('dev-access-secret-change-me-please'),
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-refresh-secret-change-me-please'),
