@@ -126,6 +126,17 @@ function money(amount, currencyCode) {
   };
 }
 
+// Merchant API acepta como máximo 50 caracteres en offerId (atributo [id]).
+// Si el slug es más largo, lo acortamos con un hash estable para que el mismo
+// producto conserve siempre el mismo offerId entre sincronizaciones.
+const MAX_OFFER_ID_LENGTH = 50;
+function offerIdForSlug(slug) {
+  const value = String(slug || '').trim();
+  if (value.length <= MAX_OFFER_ID_LENGTH) return value;
+  const hash = crypto.createHash('sha1').update(value).digest('hex').slice(0, 8);
+  return `${value.slice(0, MAX_OFFER_ID_LENGTH - hash.length - 1)}-${hash}`;
+}
+
 function merchantImageUrl(url) {
   const value = String(url || '').trim();
   if (!value) return '';
@@ -232,7 +243,7 @@ function buildProductInput(product, { now = new Date() } = {}) {
   }
 
   return {
-    offerId: product.slug,
+    offerId: offerIdForSlug(product.slug),
     contentLanguage: env.GOOGLE_MERCHANT_CONTENT_LANGUAGE,
     feedLabel: env.GOOGLE_MERCHANT_FEED_LABEL,
     productAttributes: attributes,
