@@ -1,6 +1,7 @@
 const express = require('express');
 const mediaController = require('../controllers/media.controller');
 const upload = require('../middlewares/upload');
+const { validateImageUpload } = require('../middlewares/validateImageUpload');
 const validate = require('../middlewares/validate');
 const authorize = require('../middlewares/authorize');
 const { uploadLimiter } = require('../middlewares/rateLimit');
@@ -25,6 +26,7 @@ router.post(
   editorOnly,
   uploadLimiter,
   upload.single('file'),
+  validateImageUpload,
   validate(mediaUploadSchema),
   mediaController.upload
 );

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const bcrypt = require('bcrypt');
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const env = require('../config/env');
@@ -11,6 +12,11 @@ const { normalizeEmail, normalizeDni, normalizePhone } = require('../utils/ident
 const { claimGuestRecords } = require('./customerLink.service');
 const { logAudit } = require('./audit.service');
 const { sendPasswordReset } = require('./email.service');
+
+// Hash ficticio (coste 12) para igualar el tiempo de respuesta cuando el
+// identificador no existe y no filtrar qué cuentas están registradas.
+const DUMMY_PASSWORD_HASH =
+  '$2b$12$AXIMhm.0ShidSvPPvc3UzO.4MvF1dEu/uGkJJTX6f6juRtkDny63y';
 
 function sanitizeUser(user) {
   if (user && typeof user.toSafeJSON === 'function') {
@@ -113,8 +119,11 @@ async function login({ email, identifier, password }, req) {
   }
 
   const user = await findUserByIdentifier(rawIdentifier);
+  const passwordMatches = user
+    ? await user.comparePassword(password)
+    : await bcrypt.compare(password, DUMMY_PASSWORD_HASH).catch(() => false);
 
-  if (!user || !(await user.comparePassword(password))) {
+  if (!user || !passwordMatches) {
     throw new AppError(
       'Los datos de ingreso o la contraseña son incorrectos.',
       401,

@@ -29,7 +29,11 @@ const {
   PAYMENT_METHODS,
 } = require('../config/constants');
 const { formatOptionLabel, parseWeightKg } = require('../utils/productOption');
-const { normalizeDni, normalizePhone, normalizeEmail, matchesCustomerIdentity } = require('../utils/identity');
+const {
+  normalizeDni,
+  normalizePhone,
+  normalizeEmail,
+} = require('../utils/identity');
 
 const PAYMENT_LABELS = {
   mercadopago: 'Mercado Pago',
@@ -55,7 +59,7 @@ async function generateOrderNumber() {
     const stamp = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(
       date.getDate()
     ).padStart(2, '0')}`;
-    const suffix = crypto.randomInt(1000, 9999);
+    const suffix = crypto.randomInt(100000, 1000000);
     const orderNumber = `PP-${stamp}-${suffix}`;
     const exists = await Order.exists({ orderNumber });
     if (!exists) return orderNumber;
@@ -811,10 +815,10 @@ async function findOrderForCustomer({
   const verified = verificationCandidates.some((value) =>
     matchesOrderVerification(order.customer, value)
   );
+  // Sólo el vínculo explícito (pedido hecho con sesión o reclamado con dos
+  // identificadores) o la verificación del pedido habilitan acciones privadas.
   const isOwner =
-    (user && order.user && String(order.user) === String(user._id)) ||
-    (user && matchesCustomerIdentity(order.customer, user)) ||
-    verified;
+    Boolean(user && order.user && String(order.user) === String(user._id)) || verified;
 
   if (!isOwner) {
     throw new AppError(
@@ -876,9 +880,7 @@ async function getOrderForTracking({ orderNumber, email, phone, dni, verificatio
     matchesOrderVerification(order.customer, value)
   );
   const isOwner =
-    (user && order.user && String(order.user) === String(user._id)) ||
-    (user && matchesCustomerIdentity(order.customer, user)) ||
-    verifiedByCode;
+    Boolean(user && order.user && String(order.user) === String(user._id)) || verifiedByCode;
 
   if (isOwner) {
     return { order: toPublicOrder(order), verified: true };
@@ -1001,19 +1003,17 @@ async function uploadOrderReceipt({
 
 async function listCustomerOrders(user, query = {}) {
   const { page, limit, skip } = parsePagination(query, { defaultLimit: 10, maxLimit: 30 });
-  const filterOr = [{ user: user._id }];
-  const email = normalizeEmail(user.email);
-  const phone = normalizePhone(user.phone) || user.phoneNormalized || '';
-  const dni = normalizeDni(user.dni) || user.dniNormalized || '';
-  if (email) filterOr.push({ 'customer.email': email });
-  if (phone) filterOr.push({ 'customer.phoneNormalized': phone });
-  if (dni) filterOr.push({ 'customer.dniNormalized': dni });
-  const filter = { $or: filterOr };
-  const [items, total] = await Promise.all([
-    Order.find(filter).sort('-createdAt').skip(skip).limit(limit).lean(),
+  // No filtrar por email/teléfono/DNI sin verificar: una cuenta creada con el
+  // email de otra persona podría ver pedidos ajenos. Sólo los pedidos vinculados.
+  const filter = { user: user._id };
+  const [orders, total] = await Promise.all([
+    Order.find(filter).sort('-createdAt').skip(skip).limit(limit),
     Order.countDocuments(filter),
   ]);
-  return { items, pagination: buildPagination(total, page, limit) };
+  return {
+    items: orders.map((order) => toPublicOrder(order)),
+    pagination: buildPagination(total, page, limit),
+  };
 }
 
 async function listAdminOrders(query = {}) {

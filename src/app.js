@@ -74,11 +74,18 @@ app.get('/api/health', async (req, res) => {
 });
 
 if (env.NODE_ENV !== 'test') {
-  app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
+  if (env.NODE_ENV === 'production') {
+    // No registrar query strings: los links de seguimiento y recuperación
+    // pueden incluir email o tokens en la URL.
+    morgan.token('safe-url', (req) => String(req.originalUrl || '').split('?')[0]);
+    app.use(morgan(':method :safe-url :status :res[content-length] - :response-time ms'));
+  } else {
+    app.use(morgan('dev'));
+  }
 }
 
 app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(cookieParser());
 app.use(sanitizeRequest);
 

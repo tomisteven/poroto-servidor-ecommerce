@@ -181,9 +181,22 @@ const menuSchema = z.object({
   isActive: z.boolean().optional().default(true),
 });
 
+const redirectPathSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(
+    (value) =>
+      !value.startsWith('//') &&
+      !value.includes('\\') &&
+      !/^[a-z][a-z0-9+.-]*:/i.test(value),
+    'Ingresá una ruta interna válida (sin //, \\\\ ni esquemas como https:).'
+  );
+
 const redirectSchema = z.object({
-  from: z.string().trim().min(1).max(500),
-  to: z.string().trim().min(1).max(500),
+  from: redirectPathSchema,
+  to: redirectPathSchema,
   statusCode: z.coerce.number().int().refine((value) => [301, 302].includes(value), 'Usá 301 o 302').optional().default(301),
   isActive: z.boolean().optional().default(true),
 });

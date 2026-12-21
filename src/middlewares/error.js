@@ -2,7 +2,8 @@ const env = require('../config/env');
 const AppError = require('../utils/AppError');
 
 function notFoundHandler(req, res, next) {
-  next(new AppError(`Ruta no encontrada: ${req.method} ${req.originalUrl}`, 404, 'NOT_FOUND'));
+  const path = String(req.originalUrl || '').split('?')[0];
+  next(new AppError(`Ruta no encontrada: ${req.method} ${path}`, 404, 'NOT_FOUND'));
 }
 
 // eslint-disable-next-line no-unused-vars

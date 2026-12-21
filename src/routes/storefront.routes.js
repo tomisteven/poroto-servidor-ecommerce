@@ -4,7 +4,16 @@ const orderController = require('../controllers/order.controller');
 const validate = require('../middlewares/validate');
 const { optionalAuth } = require('../middlewares/optionalAuth');
 const upload = require('../middlewares/upload');
-const { checkoutLimiter, uploadLimiter, chatLimiter, trackingLimiter } = require('../middlewares/rateLimit');
+const { validateImageUpload } = require('../middlewares/validateImageUpload');
+const {
+  checkoutLimiter,
+  uploadLimiter,
+  chatLimiter,
+  trackingLimiter,
+  refreshLimiter,
+  lookupLimiter,
+  geoLimiter,
+} = require('../middlewares/rateLimit');
 const {
   orderSchema,
   shippingQuoteSchema,
@@ -60,11 +69,11 @@ router.post(
   storefrontController.createCustomSubscription
 );
 
-router.get('/shipping/reverse-geocode', storefrontController.reverseGeocode);
-router.get('/shipping/address-search', storefrontController.addressSearch);
+router.get('/shipping/reverse-geocode', geoLimiter, storefrontController.reverseGeocode);
+router.get('/shipping/address-search', geoLimiter, storefrontController.addressSearch);
 router.post('/chat', chatLimiter, validate(chatSchema), storefrontController.chat);
-router.post('/shipping/quote', validate(shippingQuoteSchema), storefrontController.shippingQuote);
-router.post('/coupons/validate', validate(couponValidateSchema), storefrontController.validateCoupon);
+router.post('/shipping/quote', lookupLimiter, validate(shippingQuoteSchema), storefrontController.shippingQuote);
+router.post('/coupons/validate', lookupLimiter, validate(couponValidateSchema), storefrontController.validateCoupon);
 router.post('/contact', checkoutLimiter, validate(contactSchema), storefrontController.contact);
 router.post('/newsletter', checkoutLimiter, validate(newsletterSchema), storefrontController.newsletter);
 
@@ -88,6 +97,7 @@ router.post(
   uploadLimiter,
   optionalAuth,
   upload.single('file'),
+  validateImageUpload,
   orderController.uploadReceipt
 );
 

@@ -1,5 +1,6 @@
 const asyncHandler = require('../utils/asyncHandler');
 const orderService = require('../services/order.service');
+const paymentService = require('../services/payment.service');
 const env = require('../config/env');
 
 function getSiteUrl() {
@@ -7,7 +8,7 @@ function getSiteUrl() {
 }
 
 const create = asyncHandler(async (req, res) => {
-  const notificationUrl = `${req.protocol}://${req.get('host')}/api/payments/mercadopago/webhook`;
+  const notificationUrl = paymentService.getNotificationUrl(req);
   const data = await orderService.createOrder(req.body, {
     user: req.user || null,
     siteUrl: getSiteUrl(),
@@ -27,7 +28,7 @@ const get = asyncHandler(async (req, res) => {
 });
 
 const payWithCard = asyncHandler(async (req, res) => {
-  const notificationUrl = `${req.protocol}://${req.get('host')}/api/payments/mercadopago/webhook`;
+  const notificationUrl = paymentService.getNotificationUrl(req);
   const data = await orderService.payOrderWithCard({
     orderNumber: req.params.orderNumber,
     email: req.body?.email || '',

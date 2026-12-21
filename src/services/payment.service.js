@@ -67,6 +67,32 @@ function getWebhookUrl() {
   return `${base}/api/payments/mercadopago/webhook`;
 }
 
+// URL de notificación confiable para preferencias y pagos creados desde la API.
+// Prioriza variables de entorno y, como último recurso, valida el Host recibido
+// para evitar que un Host header arbitrario desvíe los webhooks.
+function getNotificationUrl(
+  req,
+  { webhookUrl = env.MP_WEBHOOK_URL, publicBase = env.SERVER_PUBLIC_URL } = {}
+) {
+  const explicit = String(webhookUrl || '').trim();
+  if (explicit) return explicit;
+
+  const base = String(publicBase || '').trim().replace(/\/$/, '');
+  if (base) return `${base}/api/payments/mercadopago/webhook`;
+
+  const host = String(req?.get?.('host') || '').trim();
+  if (!host || host.length > 255 || !/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(host)) {
+    throw new AppError(
+      'No pudimos determinar la URL de notificación de pagos.',
+      500,
+      'WEBHOOK_URL_UNAVAILABLE'
+    );
+  }
+
+  const protocol = String(req?.protocol || '').toLowerCase() === 'http' ? 'http' : 'https';
+  return `${protocol}://${host}/api/payments/mercadopago/webhook`;
+}
+
 function isSandbox() {
   return /^TEST-/i.test(String(env.MP_ACCESS_TOKEN || ''));
 }
@@ -492,5 +518,6 @@ module.exports = {
   verifyWebhookSignature,
   getSiteUrl,
   getWebhookUrl,
+  getNotificationUrl,
   checkoutUrl,
 };

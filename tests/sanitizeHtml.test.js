@@ -61,4 +61,23 @@ describe('sanitizeHtml (blog editorial)', () => {
     expect(output).toContain('<img src="https://res.cloudinary.com/demo/image/upload/x.jpg" alt="Foto" />');
     expect(output).toContain('<progress value="10" max="100">10%</progress>');
   });
+
+  test('neutraliza vectores de los avisos de sanitize-html 2.17 con la allowlist actual', () => {
+    const input = [
+      '<a href="javascript:alert(1)" action="javascript:alert(1)">a</a>',
+      '<form action="javascript:alert(1)"><button formaction="javascript:alert(1)">b</button></form>',
+      '<img src="https://res.cloudinary.com/demo/x.jpg" data="javascript:alert(1)" poster="javascript:alert(1)" background="javascript:alert(1)">',
+      '<meta http-equiv="refresh" content="0;url=javascript:alert(1)">',
+      '<noscript><img src="x" onerror="alert(1)"></noscript>',
+      '<textarea><img src="x" onerror="alert(1)"></textarea>',
+      '<a href="//evil.example">proto</a>',
+    ].join('');
+
+    const output = cleanHtml(input);
+
+    expect(output).not.toMatch(/<form|<button|<meta|<noscript|<textarea/i);
+    expect(output).not.toMatch(/javascript:|onerror|\saction=|\sformaction=|\sdata=|\sposter=|\sbackground=/i);
+    expect(output).not.toContain('//evil.example');
+    expect(output).toContain('<img src="https://res.cloudinary.com/demo/x.jpg" />');
+  });
 });

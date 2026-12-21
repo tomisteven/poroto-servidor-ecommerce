@@ -69,6 +69,30 @@ const trackingLimiter = rateLimit({
   },
 });
 
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message,
+});
+
+const lookupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message,
+});
+
+const geoLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message,
+});
+
 module.exports = {
   apiLimiter,
   loginLimiter,
@@ -77,4 +101,7 @@ module.exports = {
   uploadLimiter,
   chatLimiter,
   trackingLimiter,
+  refreshLimiter,
+  lookupLimiter,
+  geoLimiter,
 };

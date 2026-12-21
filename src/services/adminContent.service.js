@@ -60,7 +60,27 @@ function normalizeMenuItems(items = []) {
 function normalizeRedirect(value) {
   const raw = String(value || '').trim();
   if (!raw) return '/';
-  return raw.startsWith('/') ? raw : `/${raw}`;
+  return `/${raw.replace(/^\/+/, '')}`;
+}
+
+// La sección de texto enriquecido del home se renderiza como HTML en el
+// storefront. Se sanea igual que páginas, posts y descripciones de producto.
+function sanitizeHomeSectionContent(content) {
+  if (!content || typeof content !== 'object' || Array.isArray(content)) return content;
+  const clean = { ...content };
+  if (typeof clean.text === 'string') clean.text = cleanHtml(clean.text);
+  return clean;
+}
+
+function prepareHomeSection(data) {
+  const prepared = { ...data };
+  if (data.content !== undefined) {
+    prepared.content = sanitizeHomeSectionContent(data.content);
+  }
+  if (data.draftContent !== undefined && data.draftContent !== null) {
+    prepared.draftContent = sanitizeHomeSectionContent(data.draftContent);
+  }
+  return prepared;
 }
 
 async function getBanner(id) {
@@ -356,9 +376,11 @@ async function getHomeSection(id) {
 }
 
 async function createHomeSection(data) {
+  const prepared = prepareHomeSection(data);
   const section = await HomeSection.create({
-    ...data,
-    publishedAt: data.status === 'publicado' ? data.publishedAt || new Date() : data.publishedAt,
+    ...prepared,
+    publishedAt:
+      prepared.status === 'publicado' ? prepared.publishedAt || new Date() : prepared.publishedAt,
   });
   await revalidate(['content', 'home'], ['/']);
   return section.toJSON();
@@ -367,10 +389,13 @@ async function createHomeSection(data) {
 async function updateHomeSection(id, data) {
   const section = await HomeSection.findById(id);
   if (!section) throw new AppError('La sección no existe.', 404, 'HOME_SECTION_NOT_FOUND');
+  const prepared = prepareHomeSection(data);
   section.set({
-    ...data,
+    ...prepared,
     publishedAt:
-      data.status === 'publicado' ? data.publishedAt || section.publishedAt || new Date() : data.publishedAt,
+      prepared.status === 'publicado'
+        ? prepared.publishedAt || section.publishedAt || new Date()
+        : prepared.publishedAt,
   });
   await section.save();
   await revalidate(['content', 'home'], ['/']);
@@ -548,6 +573,7 @@ module.exports = {
   createHomeSection,
   updateHomeSection,
   deleteHomeSection,
+  sanitizeHomeSectionContent,
   listCoupons,
   getCoupon,
   createCoupon,

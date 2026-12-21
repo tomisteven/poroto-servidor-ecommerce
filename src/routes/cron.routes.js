@@ -3,6 +3,7 @@ const env = require('../config/env');
 const asyncHandler = require('../utils/asyncHandler');
 const orderService = require('../services/order.service');
 const subscriptionScheduler = require('../services/subscriptionScheduler.service');
+const { timingSafeEqualStrings } = require('../utils/safeCompare');
 
 const router = express.Router();
 
@@ -18,10 +19,10 @@ function cronAuth(req, res, next) {
 
   const authorization = req.get('authorization') || '';
   const token = authorization.startsWith('Bearer ')
-    ? authorization.slice(7)
-    : req.get('x-cron-secret') || '';
+    ? authorization.slice(7).trim()
+    : (req.get('x-cron-secret') || '').trim();
 
-  if (token !== secret) {
+  if (!token || !timingSafeEqualStrings(token, secret)) {
     return res.status(401).json({
       success: false,
       code: 'INVALID_CRON_SECRET',
