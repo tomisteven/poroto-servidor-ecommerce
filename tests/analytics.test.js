@@ -29,7 +29,7 @@ beforeEach(async () => {
 });
 
 describe('estadísticas de visitas', () => {
-  test('normaliza rutas y descarta páginas privadas, estáticas y consultas', () => {
+  test('registra todas las páginas, normaliza rutas privadas y descarta API y estáticos', () => {
     const { normalizeTrackedPath } = analyticsService;
 
     expect(normalizeTrackedPath('/productos?category=perro#top')).toBe('/productos');
@@ -39,16 +39,28 @@ describe('estadísticas de visitas', () => {
     expect(normalizeTrackedPath('//productos//bolsas')).toBe('/productos/bolsas');
     expect(normalizeTrackedPath('/')).toBe('/');
 
+    expect(normalizeTrackedPath('/admin')).toBe('/admin');
+    expect(normalizeTrackedPath('/admin/pedidos?page=2')).toBe('/admin/pedidos');
+    expect(normalizeTrackedPath('/admin/catalogo/productos/6ae8a53dc9a340eb994c69a7')).toBe(
+      '/admin/catalogo/productos/:id'
+    );
+    expect(normalizeTrackedPath('/checkout?paso=2')).toBe('/checkout');
+    expect(normalizeTrackedPath('/carrito')).toBe('/carrito');
+    expect(normalizeTrackedPath('/cuenta/restablecer?token=abc')).toBe(
+      '/cuenta/restablecer'
+    );
+    expect(normalizeTrackedPath('/pedido/PP-20261221-123456?email=alguien@example.com')).toBe(
+      '/pedido/:pedido'
+    );
+    expect(normalizeTrackedPath('/seguimiento/PP-20261221-123456')).toBe(
+      '/seguimiento/:pedido'
+    );
+    expect(normalizeTrackedPath('/seguimiento')).toBe('/seguimiento');
+
     for (const path of [
-      '/admin',
-      '/admin/pedidos',
-      '/checkout',
-      '/carrito',
-      '/cuenta',
-      '/cuenta/restablecer',
-      '/pedido/PP-20261221-123456',
-      '/seguimiento/PP-20261221-123456',
+      '/api',
       '/api/storefront/home',
+      '/_next/static/chunks/app.js',
       '/favicon.ico',
       '/sitemap.xml',
       'https://evil.example/productos',
@@ -149,18 +161,37 @@ describe('estadísticas de visitas', () => {
     });
     expect(bot.recorded).toBe(false);
 
-    const priv = await recordVisit({
-      path: '/admin/pedidos',
+    const apiAttempt = await recordVisit({
+      path: '/api/storefront/home',
       userAgent: DESKTOP_UA,
       ip: '5.6.7.8',
       now,
     });
-    expect(priv.recorded).toBe(false);
+    expect(apiAttempt.recorded).toBe(false);
+
+    const checkout = await recordVisit({
+      path: '/checkout',
+      referrer: 'https://porotopetshop.com.ar/carrito',
+      userAgent: MOBILE_UA,
+      ip: '1.2.3.4',
+      now,
+    });
+    expect(checkout.recorded).toBe(true);
+
+    const order = await recordVisit({
+      path: '/pedido/PP-20261221-123456',
+      referrer: 'https://porotopetshop.com.ar/checkout',
+      userAgent: MOBILE_UA,
+      ip: '1.2.3.4',
+      now,
+    });
+    expect(order.recorded).toBe(true);
 
     const docs = await PageView.find({}).lean();
-    expect(docs).toHaveLength(3);
+    expect(docs).toHaveLength(5);
     expect(JSON.stringify(docs)).not.toContain('1.2.3.4');
     expect(JSON.stringify(docs)).not.toContain('5.6.7.8');
+    expect(JSON.stringify(docs)).not.toContain('PP-20261221-123456');
     expect(docs.find((doc) => doc.path === '/productos').source).toBe('Google');
     expect(docs.find((doc) => doc.path === '/producto/comida-para-perro').source).toBe(
       'Interno'
@@ -168,24 +199,26 @@ describe('estadísticas de visitas', () => {
     expect(docs.find((doc) => doc.path === '/').source).toBe('Instagram');
     expect(docs.find((doc) => doc.path === '/').city).toBe('Córdoba');
     expect(docs.find((doc) => doc.path === '/productos').city).toBe('Buenos Aires');
+    expect(docs.find((doc) => doc.path === '/pedido/:pedido')).toBeTruthy();
+    expect(docs.find((doc) => doc.path === '/checkout').source).toBe('Interno');
 
     const summary = await getSummary({ days: 7, now });
     expect(summary.daily).toHaveLength(7);
-    expect(summary.totals.pageViews).toBe(3);
+    expect(summary.totals.pageViews).toBe(5);
     expect(summary.totals.visitors).toBe(2);
-    expect(summary.totals.todayPageViews).toBe(3);
+    expect(summary.totals.todayPageViews).toBe(5);
     expect(summary.totals.todayVisitors).toBe(2);
-    expect(summary.topPages).toHaveLength(3);
+    expect(summary.topPages).toHaveLength(5);
     expect(summary.sources).toEqual(
       expect.arrayContaining([
         { source: 'Google', pageViews: 1 },
-        { source: 'Interno', pageViews: 1 },
+        { source: 'Interno', pageViews: 3 },
         { source: 'Instagram', pageViews: 1 },
       ])
     );
     expect(summary.devices).toEqual(
       expect.arrayContaining([
-        { device: 'mobile', pageViews: 2 },
+        { device: 'mobile', pageViews: 4 },
         { device: 'desktop', pageViews: 1 },
       ])
     );
@@ -205,16 +238,16 @@ describe('estadísticas de visitas', () => {
     });
 
     const updated = await getSummary({ days: 7, now });
-    expect(updated.totals.pageViews).toBe(4);
+    expect(updated.totals.pageViews).toBe(6);
     expect(updated.totals.visitors).toBe(3);
     expect(updated.daily.find((day) => day.date === '2026-12-20')).toMatchObject({
       pageViews: 1,
       visitors: 1,
     });
     expect(updated.daily.find((day) => day.date === '2026-12-21')).toMatchObject({
-      pageViews: 3,
+      pageViews: 5,
       visitors: 2,
     });
-    expect(updated.totals.avgDaily).toBe(0.6);
+    expect(updated.totals.avgDaily).toBe(0.9);
   });
 });

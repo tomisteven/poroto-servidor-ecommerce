@@ -3,15 +3,11 @@ const env = require('../config/env');
 const PageView = require('../models/PageView');
 
 const TIME_ZONE = 'America/Argentina/Buenos_Aires';
-const IGNORED_PATH_PREFIXES = [
-  '/api',
-  '/admin',
-  '/_next',
-  '/carrito',
-  '/checkout',
-  '/cuenta',
-  '/pedido',
-  '/seguimiento',
+const IGNORED_PATH_PREFIXES = ['/api', '/_next'];
+const PRIVATE_PATH_PLACEHOLDERS = [
+  [/^\/pedido\/[^/]+$/i, '/pedido/:pedido'],
+  [/^\/seguimiento\/[^/]+$/i, '/seguimiento/:pedido'],
+  [/^\/admin\/catalogo\/productos\/[a-f0-9]{24}$/i, '/admin/catalogo/productos/:id'],
 ];
 const ASSET_PATH_RE =
   /\.(?:ico|png|jpe?g|gif|webp|avif|svg|css|js|mjs|map|xml|txt|webmanifest|json|woff2?|ttf|eot)$/i;
@@ -102,6 +98,12 @@ function normalizeTrackedPath(value) {
     )
   ) {
     return '';
+  }
+  // No se cuentan endpoints de API ni assets: el panel de estadísticas es de
+  // la navegación web (todas las páginas, incluidas privadas y el panel).
+  // Los identificadores sensibles se reemplazan por marcadores antes de guardar.
+  for (const [pattern, replacement] of PRIVATE_PATH_PLACEHOLDERS) {
+    if (pattern.test(path)) return replacement;
   }
   if (ASSET_PATH_RE.test(lower)) return '';
   return path;
