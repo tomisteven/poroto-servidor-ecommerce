@@ -121,9 +121,18 @@ async function ensureSingleActiveHero(banner) {
   );
 }
 
+async function ensureSingleActivePopup(banner) {
+  if (banner.position !== 'popup' || !banner.isActive) return;
+  await Banner.updateMany(
+    { _id: { $ne: banner._id }, position: 'popup', isActive: true },
+    { $set: { isActive: false } }
+  );
+}
+
 async function createBanner(data) {
   const banner = await Banner.create(await prepareBanner(data));
   await ensureSingleActiveHero(banner);
+  await ensureSingleActivePopup(banner);
   await revalidate(['content', 'home', 'banners'], ['/']);
   return banner.toJSON();
 }
@@ -134,6 +143,7 @@ async function updateBanner(id, data) {
   banner.set(await prepareBanner(data, banner));
   await banner.save();
   await ensureSingleActiveHero(banner);
+  await ensureSingleActivePopup(banner);
   await revalidate(['content', 'home', 'banners'], ['/']);
   return banner.toJSON();
 }

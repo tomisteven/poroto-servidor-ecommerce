@@ -57,4 +57,24 @@ describe('validador de banners', () => {
     const result = bannerSchema.safeParse(baseBanner({ highlights }));
     expect(result.success).toBe(false);
   });
+
+  test('acepta la configuración del popup y conserva frecuencia 0 y no descartable', () => {
+    const result = bannerSchema.safeParse(
+      baseBanner({
+        position: 'popup',
+        title: 'Ofertas y descuentos',
+        popupFrequencyDays: 0,
+        isDismissible: false,
+      })
+    );
+    expect(result.success).toBe(true);
+    expect(result.data.position).toBe('popup');
+    expect(result.data.popupFrequencyDays).toBe(0);
+    expect(result.data.isDismissible).toBe(false);
+
+    const negative = bannerSchema.safeParse(
+      baseBanner({ position: 'popup', popupFrequencyDays: -1 })
+    );
+    expect(negative.success).toBe(false);
+  });
 });

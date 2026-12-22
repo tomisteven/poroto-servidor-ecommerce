@@ -631,7 +631,7 @@ async function listBanners(position) {
     link: banner.link || '',
     rotationSeconds: banner.rotationSeconds || 2,
     isDismissible: banner.isDismissible !== false,
-    popupFrequencyDays: banner.popupFrequencyDays || 7,
+    popupFrequencyDays: banner.popupFrequencyDays ?? 7,
   }));
 }
 
