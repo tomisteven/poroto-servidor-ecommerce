@@ -248,6 +248,7 @@ async function prepareBrandData(data, existing = null) {
   prepared.description = String(data.description || '').trim();
   prepared.website = String(data.website || '').trim();
   prepared.logo = data.logo ? await resolveImage(data.logo) : null;
+  prepared.hideInHomeCarousel = Boolean(data.hideInHomeCarousel);
 
   if (data.slug) {
     prepared.slug = await uniqueSlug(Brand, data.slug, existing?._id);

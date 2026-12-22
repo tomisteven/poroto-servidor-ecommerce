@@ -554,8 +554,10 @@ async function getCategoryBySlug(slug) {
   };
 }
 
-async function listBrands() {
-  const brands = await Brand.find({ isActive: true }).sort('order name').lean();
+async function listBrands({ forHomeCarousel = false } = {}) {
+  const filter = { isActive: true };
+  if (forHomeCarousel) filter.hideInHomeCarousel = { $ne: true };
+  const brands = await Brand.find(filter).sort('order name').lean();
   return brands.map((brand) => ({
     id: brand._id.toString(),
     name: brand.name,
@@ -563,6 +565,7 @@ async function listBrands() {
     description: brand.description || '',
     logo: publicImage(brand.logo),
     website: brand.website || '',
+    hideInHomeCarousel: Boolean(brand.hideInHomeCarousel),
   }));
 }
 
@@ -899,7 +902,7 @@ async function getHome() {
     }
 
     if (section.type === 'brands') {
-      item.data = { brands: await listBrands() };
+      item.data = { brands: await listBrands({ forHomeCarousel: true }) };
     }
 
     if (section.type === 'midBanner') {

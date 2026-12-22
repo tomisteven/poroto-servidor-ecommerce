@@ -52,6 +52,7 @@ const brandSchema = z.object({
     .default(''),
   order: z.coerce.number().int().min(0).optional().default(0),
   isActive: z.boolean().optional().default(true),
+  hideInHomeCarousel: z.boolean().optional().default(false),
   seo: seoSchema.optional().default({}),
 });
 

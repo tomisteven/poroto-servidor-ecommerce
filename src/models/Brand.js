@@ -10,6 +10,8 @@ const brandSchema = new mongoose.Schema(
     website: { type: String, trim: true, default: '' },
     order: { type: Number, default: 0, min: 0 },
     isActive: { type: Boolean, default: true },
+    // Oculta la marca solo en el carrusel de marcas del home.
+    hideInHomeCarousel: { type: Boolean, default: false },
     seo: { type: seoSchema, default: () => ({}) },
   },
   baseSchemaOptions
