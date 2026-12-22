@@ -8,6 +8,10 @@ const { uniqueSlug } = require('../utils/slug');
 const { parsePagination, buildPagination } = require('../utils/pagination');
 const { resolveImage } = require('./media.service');
 const { revalidate } = require('./revalidate.service');
+const {
+  categoryMembershipFilter,
+  PRODUCT_CATEGORY_ARRAY_EXPR,
+} = require('../utils/productCategories');
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -49,8 +53,10 @@ async function categoryProductCounts(ids) {
   if (!ids.length) return new Map();
 
   const rows = await Product.aggregate([
-    { $match: { category: { $in: ids } } },
-    { $group: { _id: '$category', count: { $sum: 1 } } },
+    { $project: { categories: PRODUCT_CATEGORY_ARRAY_EXPR } },
+    { $unwind: '$categories' },
+    { $match: { categories: { $in: ids } } },
+    { $group: { _id: '$categories', count: { $sum: 1 } } },
   ]);
 
   return new Map(rows.map((row) => [row._id.toString(), row.count]));
@@ -96,7 +102,7 @@ async function getCategory(id) {
   const category = await Category.findById(id).populate('parent', 'name slug').lean();
   if (!category) throw new AppError('La categoría no existe.', 404, 'CATEGORY_NOT_FOUND');
 
-  const productCount = await Product.countDocuments({ category: id });
+  const productCount = await Product.countDocuments(categoryMembershipFilter([category._id]));
   return { ...serializeCategory(category), productCount };
 }
 
@@ -171,7 +177,7 @@ async function deleteCategory(id) {
 
   const [children, products] = await Promise.all([
     Category.countDocuments({ parent: id }),
-    Product.countDocuments({ category: id }),
+    Product.countDocuments(categoryMembershipFilter([id])),
   ]);
 
   if (children > 0 || products > 0) {

@@ -39,7 +39,10 @@ const productSchema = new mongoose.Schema(
     shortDescription: { type: String, trim: true, default: '', maxlength: 300 },
     description: { type: String, default: '' },
 
+    // `category` es la categoría principal histórica (se mantiene sincronizada
+    // con categories[0]); `categories` guarda todas las categorías asignadas.
     category: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', default: null },
+    categories: { type: [mongoose.Schema.Types.ObjectId], ref: 'Category', default: [] },
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'Brand', default: null },
     tags: { type: [mongoose.Schema.Types.ObjectId], ref: 'Tag', default: [] },
 
@@ -112,7 +115,19 @@ const productSchema = new mongoose.Schema(
 
 productSchema.index({ name: 'text', shortDescription: 'text', description: 'text' });
 productSchema.index({ category: 1, status: 1, order: 1 });
+productSchema.index({ categories: 1, status: 1, order: 1 });
 productSchema.index({ isFeatured: 1, status: 1, order: 1 });
+
+productSchema.pre('validate', function syncCategories() {
+  const list = [];
+  for (const value of Array.isArray(this.categories) ? this.categories : []) {
+    const id = value ? String(value) : '';
+    if (id && !list.includes(id)) list.push(id);
+  }
+  if (!list.length && this.category) list.push(String(this.category));
+  this.categories = list;
+  this.category = list[0] || null;
+});
 
 productSchema.methods.hasActiveOffer = function hasActiveOffer(now = new Date()) {
   if (this.offerPrice == null) return false;

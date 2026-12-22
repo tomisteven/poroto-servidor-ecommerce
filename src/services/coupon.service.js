@@ -16,7 +16,13 @@ function calculateDiscount(coupon, subtotal, items = []) {
   if (coupon.appliesTo === 'categories' && coupon.categories?.length) {
     const allowed = new Set(coupon.categories.map((id) => String(id)));
     eligibleSubtotal = items
-      .filter((item) => allowed.has(String(item.categoryId || '')))
+      .filter((item) => {
+        const itemCategories =
+          Array.isArray(item.categoryIds) && item.categoryIds.length
+            ? item.categoryIds
+            : [item.categoryId];
+        return itemCategories.some((id) => allowed.has(String(id || '')));
+      })
       .reduce((total, item) => total + Number(item.subtotal || 0), 0);
   }
 

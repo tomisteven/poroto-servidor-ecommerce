@@ -82,6 +82,7 @@ const productSchema = z
     description: z.string().max(30000).optional().default(''),
 
     category: nullableObjectId,
+    categories: z.array(objectId).max(12, 'Máximo 12 categorías por producto').optional(),
     brand: nullableObjectId,
     tags: z.array(objectId).max(30).optional().default([]),
 
@@ -266,6 +267,21 @@ const kgPriceUpdateSchema = z.object({
     .max(500, 'Máximo 500 productos por vez'),
 });
 
+const productCategoriesUpdateSchema = z.object({
+  updates: z
+    .array(
+      z.object({
+        id: objectId,
+        categoryIds: z
+          .array(objectId)
+          .max(12, 'Máximo 12 categorías por producto')
+          .transform((ids) => [...new Set(ids)]),
+      })
+    )
+    .min(1, 'Indicá al menos un producto para actualizar')
+    .max(500, 'Máximo 500 productos por vez'),
+});
+
 const productOrderingSchema = z.object({
   list: z.enum(['featured', 'offers', 'new', 'catalog']),
   ids: z
@@ -297,5 +313,6 @@ module.exports = {
   productGenerationSchema,
   bulkProductActionSchema,
   kgPriceUpdateSchema,
+  productCategoriesUpdateSchema,
   imageInputSchema,
 };

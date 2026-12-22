@@ -12,6 +12,12 @@ const { resolveImages } = require('./media.service');
 const { revalidate } = require('./revalidate.service');
 const { PRODUCT_TYPES, PRODUCT_STATUS } = require('../config/constants');
 const { formatOptionLabel } = require('../utils/productOption');
+const {
+  productCategoryIds,
+  normalizeCategorySelection,
+  categoryMembershipFilter,
+  serializeProductCategories,
+} = require('../utils/productCategories');
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -25,14 +31,9 @@ function serializeProduct(document) {
 
   delete result._id;
 
-  result.category =
-    document.category && document.category._id
-      ? {
-          id: document.category._id.toString(),
-          name: document.category.name,
-          slug: document.category.slug,
-        }
-      : null;
+  const categories = serializeProductCategories(document);
+  result.categories = categories;
+  result.category = categories[0] || null;
 
   result.brand =
     document.brand && document.brand._id
@@ -91,7 +92,7 @@ function buildFilter(query = {}) {
 
   if (query.status && PRODUCT_STATUS.includes(query.status)) filter.status = query.status;
   if (query.type && Object.values(PRODUCT_TYPES).includes(query.type)) filter.type = query.type;
-  if (query.category) filter.category = query.category;
+  if (query.category) conditions.push(categoryMembershipFilter([query.category]));
   if (query.brand) filter.brand = query.brand;
   if (query.tag) filter.tags = query.tag;
   if (query.featured === 'true') filter.isFeatured = true;
@@ -159,6 +160,7 @@ async function listProducts(query = {}) {
   const [items, total] = await Promise.all([
     Product.find(filter)
       .populate('category', 'name slug')
+      .populate('categories', 'name slug')
       .populate('brand', 'name slug')
       .populate('tags', 'name slug color')
       .sort(buildSort(query))
@@ -177,6 +179,7 @@ async function listProducts(query = {}) {
 async function getProduct(id) {
   const product = await Product.findById(id)
     .populate('category', 'name slug')
+    .populate('categories', 'name slug')
     .populate('brand', 'name slug')
     .populate('tags', 'name slug color')
     .lean();
@@ -211,7 +214,23 @@ function normalizeProductOptions(options = []) {
 
 async function prepareProductData(data, existing = null) {
   const prepared = { ...data };
+  const categoryIds = normalizeCategorySelection(data.categories, data.category);
 
+  if (categoryIds.length) {
+    const existingCategories = await Category.find({ _id: { $in: categoryIds } })
+      .select('_id')
+      .lean();
+    if (existingCategories.length !== categoryIds.length) {
+      throw new AppError(
+        'Alguna de las categorías seleccionadas no existe.',
+        422,
+        'INVALID_CATEGORY'
+      );
+    }
+  }
+
+  prepared.categories = categoryIds;
+  prepared.category = categoryIds[0] || null;
   prepared.description = cleanHtml(data.description);
   prepared.shortDescription = String(data.shortDescription || '').trim();
   prepared.tags = [...new Set((data.tags || []).map((tag) => String(tag)))];
@@ -266,7 +285,7 @@ async function updateProduct(id, data) {
   if (!product) throw new AppError('El producto no existe.', 404, 'PRODUCT_NOT_FOUND');
 
   const previousSlug = product.slug;
-  const previousCategory = product.category;
+  const previousCategoryIds = productCategoryIds(product);
   const previousBrand = product.brand;
 
   const prepared = await prepareProductData(data, product);
@@ -288,7 +307,7 @@ async function updateProduct(id, data) {
   }
 
   const categoryIds = [
-    ...new Set([previousCategory, product.category].filter(Boolean).map(String)),
+    ...new Set([...previousCategoryIds, ...productCategoryIds(product)]),
   ];
   const brandIds = [...new Set([previousBrand, product.brand].filter(Boolean).map(String))];
   if (categoryIds.length || brandIds.length) {
@@ -358,6 +377,11 @@ async function duplicateProduct(id) {
     shortDescription: source.shortDescription,
     description: source.description,
     category: source.category,
+    categories: source.categories?.length
+      ? source.categories
+      : source.category
+        ? [source.category]
+        : [],
     brand: source.brand,
     tags: source.tags,
     species: source.species,
@@ -657,25 +681,33 @@ async function bulkUpdateProducts({ ids, action, categoryId, brandId, tagId, per
       { $set: BULK_PRODUCT_ACTIONS[action] }
     );
     modified = result.modifiedCount;
-  } else if (action === 'setCategory' || action === 'setBrand') {
-    const field = action === 'setCategory' ? 'category' : 'brand';
-    const value = action === 'setCategory' ? categoryId : brandId;
-    const Model = action === 'setCategory' ? Category : Brand;
-
-    if (value) {
-      const exists = await Model.exists({ _id: value });
+  } else if (action === 'setCategory') {
+    if (categoryId) {
+      const exists = await Category.exists({ _id: categoryId });
       if (!exists) {
-        throw new AppError(
-          action === 'setCategory' ? 'La categoría no existe.' : 'La marca no existe.',
-          422,
-          'INVALID_BULK_TARGET'
-        );
+        throw new AppError('La categoría no existe.', 422, 'INVALID_BULK_TARGET');
       }
     }
 
     const result = await Product.updateMany(
       { _id: { $in: productIds } },
-      { $set: { [field]: value || null } }
+      {
+        $set: {
+          category: categoryId || null,
+          categories: categoryId ? [categoryId] : [],
+        },
+      }
+    );
+    modified = result.modifiedCount;
+  } else if (action === 'setBrand') {
+    if (brandId) {
+      const exists = await Brand.exists({ _id: brandId });
+      if (!exists) throw new AppError('La marca no existe.', 422, 'INVALID_BULK_TARGET');
+    }
+
+    const result = await Product.updateMany(
+      { _id: { $in: productIds } },
+      { $set: { brand: brandId || null } }
     );
     modified = result.modifiedCount;
   } else if (action === 'tagAdd' || action === 'tagRemove') {
@@ -736,6 +768,185 @@ async function bulkUpdateProducts({ ids, action, categoryId, brandId, tagId, per
     requested: uniqueIds.length,
     found: products.length,
     modified,
+  };
+}
+
+async function buildProductCategoriesListing() {
+  const [products, categories] = await Promise.all([
+    Product.find({})
+      .select('name sku status type category categories')
+      .sort({ name: 1 })
+      .lean(),
+    Category.find({}).sort({ order: 1, name: 1 }).lean(),
+  ]);
+
+  const categoryMap = new Map(categories.map((category) => [category._id.toString(), category]));
+  const categoryRef = (category) => {
+    if (!category) return null;
+    const parent = category.parent ? categoryMap.get(String(category.parent)) : null;
+    return {
+      id: category._id.toString(),
+      name: category.name,
+      slug: category.slug,
+      parent: parent ? { id: parent._id.toString(), name: parent.name, slug: parent.slug } : null,
+    };
+  };
+
+  const categoryItems = categories.map((category) => {
+    const parent = category.parent ? categoryMap.get(String(category.parent)) : null;
+    return {
+      id: category._id.toString(),
+      name: category.name,
+      slug: category.slug,
+      order: Number(category.order) || 0,
+      isActive: category.isActive !== false,
+      parent: parent
+        ? { id: parent._id.toString(), name: parent.name, slug: parent.slug }
+        : null,
+    };
+  });
+
+  const items = products.map((product) => {
+    const categoryIds = productCategoryIds(product);
+    return {
+      id: product._id.toString(),
+      name: product.name,
+      sku: product.sku || '',
+      status: product.status,
+      type: product.type,
+      categoryIds,
+      categories: categoryIds
+        .map((id) => categoryRef(categoryMap.get(id)))
+        .filter(Boolean),
+    };
+  });
+
+  return {
+    items,
+    categories: categoryItems,
+    summary: {
+      total: items.length,
+      active: items.filter((item) => item.status === 'activo').length,
+      withoutCategory: items.filter((item) => item.categoryIds.length === 0).length,
+      multiple: items.filter((item) => item.categoryIds.length > 1).length,
+      categories: categoryItems.length,
+    },
+  };
+}
+
+async function listProductCategories() {
+  return buildProductCategoriesListing();
+}
+
+async function updateProductCategories({ updates = [] } = {}) {
+  const requested = new Map();
+  for (const update of updates) {
+    const id = String(update.id);
+    requested.set(id, [
+      ...new Set((update.categoryIds || []).map((categoryId) => String(categoryId))),
+    ]);
+  }
+  const ids = [...requested.keys()];
+  if (!ids.length) {
+    throw new AppError('Indicá al menos un producto para actualizar.', 422, 'PRODUCT_CATEGORIES_EMPTY');
+  }
+
+  const allCategoryIds = [
+    ...new Set([...requested.values()].flat()),
+  ];
+  const [products, categories] = await Promise.all([
+    Product.find({ _id: { $in: ids } })
+      .select('_id name slug category categories')
+      .lean(),
+    allCategoryIds.length
+      ? Category.find({ _id: { $in: allCategoryIds } }).select('_id slug').lean()
+      : [],
+  ]);
+
+  if (products.length !== ids.length) {
+    throw new AppError(
+      'Alguno de los productos seleccionados no existe.',
+      422,
+      'INVALID_PRODUCT'
+    );
+  }
+  if (categories.length !== allCategoryIds.length) {
+    throw new AppError(
+      'Alguna de las categorías seleccionadas no existe.',
+      422,
+      'INVALID_CATEGORY'
+    );
+  }
+
+  const operations = [];
+  const updated = [];
+  const affectedCategoryIds = new Set();
+
+  for (const product of products) {
+    const id = product._id.toString();
+    const nextIds = requested.get(id) || [];
+    const previousIds = productCategoryIds(product);
+    const storedIds = (product.categories || []).map((categoryId) => String(categoryId));
+    const storedPrimary = product.category ? String(product.category) : null;
+    const nextPrimary = nextIds[0] || null;
+    const unchanged =
+      JSON.stringify(storedIds) === JSON.stringify(nextIds) && storedPrimary === nextPrimary;
+    if (unchanged) continue;
+
+    operations.push({
+      updateOne: {
+        filter: { _id: product._id },
+        update: {
+          $set: {
+            categories: nextIds,
+            category: nextPrimary,
+          },
+        },
+      },
+    });
+    updated.push({
+      id,
+      name: product.name,
+      previousCategoryIds: previousIds,
+      categoryIds: nextIds,
+    });
+    previousIds.forEach((categoryId) => affectedCategoryIds.add(categoryId));
+    nextIds.forEach((categoryId) => affectedCategoryIds.add(categoryId));
+  }
+
+  let modified = 0;
+  if (operations.length) {
+    const result = await Product.bulkWrite(operations);
+    modified = result.modifiedCount;
+  }
+
+  if (operations.length) {
+    const affectedCategories = affectedCategoryIds.size
+      ? await Category.find({ _id: { $in: [...affectedCategoryIds] } })
+          .select('slug')
+          .lean()
+      : [];
+    const tags = [
+      'products',
+      'home',
+      'subscriptions',
+      'sitemap',
+      'categories',
+      'navigation',
+      ...products.map((product) => `product-${product.slug}`),
+    ];
+    const paths = ['/', '/productos', '/sitemap.xml'];
+    products.forEach((product) => paths.push(`/producto/${product.slug}`));
+    affectedCategories.forEach((category) => {
+      if (category.slug) paths.push(`/${category.slug}`);
+    });
+    await revalidate([...new Set(tags)], [...new Set(paths)]);
+  }
+
+  return {
+    modified,
+    updated,
+    ...(await buildProductCategoriesListing()),
   };
 }
 
@@ -1125,6 +1336,8 @@ module.exports = {
   deleteProduct,
   listKgPrices,
   updateKgPrices,
+  listProductCategories,
+  updateProductCategories,
   bulkUpdateProducts,
   getProductOrdering,
   saveProductOrdering,

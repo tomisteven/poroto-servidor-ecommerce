@@ -34,6 +34,7 @@ const {
   normalizePhone,
   normalizeEmail,
 } = require('../utils/identity');
+const { productCategoryIds } = require('../utils/productCategories');
 
 const PAYMENT_LABELS = {
   mercadopago: 'Mercado Pago',
@@ -248,7 +249,7 @@ async function resolveItems(rawItems = [], settings) {
           stockSource,
           subtotal,
         },
-        categoryId: product.category ? String(product.category) : '',
+        categoryIds: productCategoryIds(product),
         weightKg: totalWeight,
       };
     }
@@ -345,7 +346,7 @@ async function resolveItems(rawItems = [], settings) {
           stockSource: 'kg',
           subtotal,
         },
-        categoryId: product.category ? String(product.category) : '',
+        categoryIds: productCategoryIds(product),
         weightKg: kg,
       };
     }
@@ -381,7 +382,7 @@ async function resolveItems(rawItems = [], settings) {
         stockSource: 'quantity',
         subtotal,
       },
-      categoryId: product.category ? String(product.category) : '',
+      categoryIds: productCategoryIds(product),
       weightKg: (Number(product.weightKg) || 0) * quantity,
     };
   });
@@ -588,7 +589,8 @@ async function createOrder(payload = {}, { user = null, siteUrl = '', notificati
       subtotal,
       items: lines.map((line) => ({
         productId: line.product._id.toString(),
-        categoryId: line.categoryId,
+        categoryId: line.categoryIds?.[0] || '',
+        categoryIds: line.categoryIds || [],
         subtotal: line.item.subtotal,
       })),
       user: user || { _id: null, email: customer.email },

@@ -129,6 +129,32 @@ const updateKgPrices = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const listProductCategories = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await productService.listProductCategories() });
+});
+
+const updateProductCategories = asyncHandler(async (req, res) => {
+  const data = await productService.updateProductCategories(req.body);
+
+  await logAudit({
+    req,
+    action: 'product.categories.update',
+    moduleName: 'catalog',
+    entity: 'Product',
+    changes: {
+      modified: data.modified,
+      updates: data.updated.map((item) => ({
+        id: item.id,
+        name: item.name,
+        previousCategoryIds: item.previousCategoryIds,
+        categoryIds: item.categoryIds,
+      })),
+    },
+  });
+
+  res.json({ success: true, data });
+});
+
 const bulkUpdate = asyncHandler(async (req, res) => {
   const data = await productService.bulkUpdateProducts(req.body);
 
@@ -204,6 +230,8 @@ module.exports = {
   destroy,
   listKgPrices,
   updateKgPrices,
+  listProductCategories,
+  updateProductCategories,
   bulkUpdate,
   generateContent,
   summary,

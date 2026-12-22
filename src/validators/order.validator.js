@@ -76,6 +76,11 @@ const couponValidateSchema = z.object({
       z.object({
         productId: z.string().trim().optional().default(''),
         categoryId: z.string().trim().optional().default(''),
+        categoryIds: z
+          .array(z.string().trim().max(40))
+          .max(12)
+          .optional()
+          .default([]),
         subtotal: z.coerce.number().min(0),
       })
     )

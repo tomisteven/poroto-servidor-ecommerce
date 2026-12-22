@@ -17,6 +17,12 @@ const AppError = require('../utils/AppError');
 const { parsePagination, buildPagination } = require('../utils/pagination');
 const { PRODUCT_TYPES } = require('../config/constants');
 const { formatOptionLabel, parseWeightKg } = require('../utils/productOption');
+const {
+  productCategoryIds,
+  categoryMembershipFilter,
+  serializeProductCategories,
+  PRODUCT_CATEGORY_ARRAY_EXPR,
+} = require('../utils/productCategories');
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -109,15 +115,8 @@ function serializeProductOptions(product) {
 function serializeProduct(product, now = new Date()) {
   if (!product) return null;
 
-  const category = product.category && product.category._id
-    ? {
-        id: product.category._id.toString(),
-        name: product.category.name,
-        slug: product.category.slug,
-      }
-    : product.category
-      ? { id: product.category.toString() }
-      : null;
+  const categories = serializeProductCategories(product);
+  const category = categories[0] || null;
 
   const brand = product.brand && product.brand._id
     ? {
@@ -172,6 +171,7 @@ function serializeProduct(product, now = new Date()) {
     stage: product.stage,
     breedSize: product.breedSize,
     category,
+    categories,
     brand,
     tags,
     images,
@@ -237,7 +237,9 @@ function buildProductMatch(query, categoryIds, brandId, tagId) {
   const conditions = [];
   const search = String(query.search || '').trim();
 
-  if (categoryIds) match.category = { $in: categoryIds };
+  // Si el filtro es una categoría, incluimos productos que la tengan como
+  // principal o como categoría secundaria (soporte multi-categoría).
+  if (categoryIds) conditions.push(categoryMembershipFilter(categoryIds));
   if (brandId) match.brand = brandId;
   if (tagId) match.tags = tagId;
 
@@ -359,6 +361,7 @@ async function listProducts(query = {}) {
   const documents = ids.length
     ? await Product.find({ _id: { $in: ids } })
         .populate('category', 'name slug')
+        .populate('categories', 'name slug')
         .populate('brand', 'name slug logo')
         .populate('tags', 'name slug color')
         .lean()
@@ -384,6 +387,7 @@ async function findFallbackRelatedProducts(product, limit = 4) {
       })
     )
       .populate('category', 'name slug')
+      .populate('categories', 'name slug')
       .populate('brand', 'name slug logo')
       .populate('tags', 'name slug color')
       .sort('-isFeatured -salesCount -stock createdAt')
@@ -394,10 +398,12 @@ async function findFallbackRelatedProducts(product, limit = 4) {
   };
 
   const brandId = product.brand?._id || product.brand;
-  const categoryId = product.category?._id || product.category;
+  const categoryIds = productCategoryIds(product);
 
   if (brandId) await load({ brand: brandId });
-  if (found.length < limit && categoryId) await load({ category: categoryId });
+  if (found.length < limit && categoryIds.length) {
+    await load(categoryMembershipFilter(categoryIds));
+  }
 
   return found.slice(0, limit).map((item) => serializeProduct(item));
 }
@@ -409,6 +415,7 @@ async function getProductBySlug(slug) {
     subscriptionOnly: { $ne: true },
   })
     .populate('category', 'name slug parent')
+    .populate('categories', 'name slug')
     .populate('brand', 'name slug logo')
     .populate('tags', 'name slug color')
     .populate({
@@ -434,6 +441,7 @@ async function getProductBySlug(slug) {
         _id: { $ne: product._id },
       })
         .populate('category', 'name slug')
+        .populate('categories', 'name slug')
         .populate('brand', 'name slug logo')
         .lean()
     ).map((item) => serializeProduct(item));
@@ -467,7 +475,9 @@ async function getCategoryTree() {
     Category.find({ isActive: true }).sort('order name').lean(),
     Product.aggregate([
       { $match: { status: 'activo', subscriptionOnly: { $ne: true } } },
-      { $group: { _id: '$category', count: { $sum: 1 } } },
+      { $project: { categories: PRODUCT_CATEGORY_ARRAY_EXPR } },
+      { $unwind: '$categories' },
+      { $group: { _id: '$categories', count: { $sum: 1 } } },
     ]),
   ]);
 
@@ -509,7 +519,7 @@ async function getCategoryBySlug(slug) {
     .lean();
   const descendantIds = [category._id, ...(await getCategoryDescendantIds(category._id))];
   const productCount = await Product.countDocuments({
-    category: { $in: descendantIds },
+    ...categoryMembershipFilter(descendantIds),
     status: 'activo',
     subscriptionOnly: { $ne: true },
   });
@@ -641,6 +651,7 @@ function availableProductsFilter(extra = {}) {
 async function findHomeProducts(filter, { limit = 8, sort = 'order name', now = new Date() } = {}) {
   const products = await Product.find({ ...filter, subscriptionOnly: { $ne: true } })
     .populate('category', 'name slug')
+    .populate('categories', 'name slug')
     .populate('brand', 'name slug logo')
     .populate('tags', 'name slug color')
     .sort(sort)
@@ -672,6 +683,7 @@ async function findOrderedHomeProducts(
 
   const documents = await Product.find({ _id: { $in: ids } })
     .populate('category', 'name slug')
+    .populate('categories', 'name slug')
     .populate('brand', 'name slug logo')
     .populate('tags', 'name slug color')
     .lean();
@@ -704,13 +716,15 @@ async function getCategoryPreviewImages(categories) {
       $match: {
         status: 'activo',
         subscriptionOnly: { $ne: true },
-        category: { $in: ids },
         'images.0': { $exists: true },
+        ...categoryMembershipFilter(ids),
       },
     },
     { $sort: { isFeatured: -1, stock: -1, createdAt: -1 } },
-    { $project: { category: 1, images: 1 } },
-    { $group: { _id: '$category', images: { $first: '$images' } } },
+    { $project: { categories: PRODUCT_CATEGORY_ARRAY_EXPR, images: 1 } },
+    { $unwind: '$categories' },
+    { $match: { categories: { $in: ids } } },
+    { $group: { _id: '$categories', images: { $first: '$images' } } },
   ]);
 
   const imageByCategory = new Map(
@@ -1105,6 +1119,7 @@ async function search(query) {
       ],
     })
       .populate('category', 'name slug')
+      .populate('categories', 'name slug')
       .populate('brand', 'name slug logo')
       .limit(8)
       .lean(),
@@ -1185,7 +1200,9 @@ async function getSitemapData() {
       }),
       Product.aggregate([
         { $match: { status: 'activo', subscriptionOnly: { $ne: true } } },
-        { $group: { _id: '$category', count: { $sum: 1 } } },
+        { $project: { categories: PRODUCT_CATEGORY_ARRAY_EXPR } },
+        { $unwind: '$categories' },
+        { $group: { _id: '$categories', count: { $sum: 1 } } },
       ]),
     ]);
 

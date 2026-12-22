@@ -93,6 +93,7 @@ async function syncPosProduct(productData) {
     price: Number(precioVenta),
     stock: Math.max(0, Number(stock) || 0),
     category: categoryId,
+    categories: categoryId ? [categoryId] : [],
     status,
     isFeatured: false,
     seo: {

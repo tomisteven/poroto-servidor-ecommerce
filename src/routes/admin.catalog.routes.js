@@ -15,6 +15,7 @@ const {
   productGenerationSchema,
   bulkProductActionSchema,
   kgPriceUpdateSchema,
+  productCategoriesUpdateSchema,
 } = require('../validators/product.validator');
 const {
   categorySchema,
@@ -45,6 +46,14 @@ router.patch(
   editorOnly,
   validate(kgPriceUpdateSchema),
   productController.updateKgPrices
+);
+
+router.get('/catalog/product-categories', editorOnly, productController.listProductCategories);
+router.patch(
+  '/catalog/product-categories',
+  editorOnly,
+  validate(productCategoriesUpdateSchema),
+  productController.updateProductCategories
 );
 
 router.get('/products', productController.list);
