@@ -631,7 +631,12 @@ function buildCustomerOrderEmail({
   return { to: order?.customer?.email || '', subject, html, text, variables, meta, trackingUrl };
 }
 
-function wrapHtml(bodyHtml, settings, theme, { preheader = '', cta = null, siteUrl = '' } = {}) {
+function wrapHtml(
+  bodyHtml,
+  settings,
+  theme,
+  { preheader = '', cta = null, siteUrl = '', footerExtraHtml = '' } = {}
+) {
   const business = settings?.business || {};
   const colors = theme?.colors || {};
   const brandName = business.name || 'Poroto Petshop';
@@ -762,6 +767,7 @@ ${preheaderBlock}
               </tr>
             </table>
             ${socialButtons}
+            ${footerExtraHtml}
             <div style="height:1px;line-height:1px;font-size:1px;background:#efe2cb;margin:16px 0 12px;">&nbsp;</div>
             <p style="margin:0;font-size:12px;line-height:1.5;color:#7b8794;text-align:center;font-family:${EMAIL_FONT};">
               <a href="${escapeHtml(siteBase)}" style="color:#8a4300;font-weight:700;text-decoration:none;">${escapeHtml(siteLabel)}</a> · Gracias por elegir ${safeBrandName}.
@@ -830,27 +836,38 @@ function buildStatusChangeEmail({ order, settings = {}, theme = {}, template = n
 }
 
 async function sendWithResend({ to, subject, html, text }) {
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: env.MAIL_FROM,
-      to: Array.isArray(to) ? to : [to],
-      subject,
-      html,
-      text,
-    }),
+  const body = JSON.stringify({
+    from: env.MAIL_FROM,
+    to: Array.isArray(to) ? to : [to],
+    subject,
+    html,
+    text,
   });
 
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new Error(`Resend respondió ${response.status}: ${detail.slice(0, 300)}`);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body,
+    });
+
+    if (response.status === 429 && attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      continue;
+    }
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      throw new Error(`Resend respondió ${response.status}: ${detail.slice(0, 300)}`);
+    }
+
+    return response.json();
   }
 
-  return response.json();
+  throw new Error('Resend rechazó el envío por límite de tasa.');
 }
 
 async function sendWithSmtp({ to, subject, html, text }) {
@@ -1409,6 +1426,7 @@ module.exports = {
   buildPaymentReceivedEmail,
   buildPaymentFailedEmail,
   wrapHtml,
+  getSiteBaseUrl,
   resolveOrderNotificationRecipient,
   renderString,
   formatMoney,

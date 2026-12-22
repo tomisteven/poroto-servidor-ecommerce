@@ -2,6 +2,7 @@ const express = require('express');
 const storefrontController = require('../controllers/storefront.controller');
 const orderController = require('../controllers/order.controller');
 const analyticsController = require('../controllers/analytics.controller');
+const marketingController = require('../controllers/marketing.controller');
 const validate = require('../middlewares/validate');
 const { optionalAuth } = require('../middlewares/optionalAuth');
 const upload = require('../middlewares/upload');
@@ -27,6 +28,7 @@ const {
 const { customSubscriptionSchema, planSubscriptionQuoteSchema, planSubscriptionSchema } = require('../validators/subscription.validator');
 const { chatSchema } = require('../validators/chat.validator');
 const { visitSchema } = require('../validators/analytics.validator');
+const { unsubscribeSchema } = require('../validators/marketing.validator');
 
 const router = express.Router();
 
@@ -80,6 +82,12 @@ router.post('/shipping/quote', lookupLimiter, validate(shippingQuoteSchema), sto
 router.post('/coupons/validate', lookupLimiter, validate(couponValidateSchema), storefrontController.validateCoupon);
 router.post('/contact', checkoutLimiter, validate(contactSchema), storefrontController.contact);
 router.post('/newsletter', checkoutLimiter, validate(newsletterSchema), storefrontController.newsletter);
+router.post(
+  '/newsletter/unsubscribe',
+  lookupLimiter,
+  validate(unsubscribeSchema),
+  marketingController.unsubscribe
+);
 
 router.post('/orders', checkoutLimiter, optionalAuth, validate(orderSchema), orderController.create);
 router.get('/orders/:orderNumber', trackingLimiter, optionalAuth, orderController.get);

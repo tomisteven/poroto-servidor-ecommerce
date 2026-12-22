@@ -4,6 +4,7 @@ const storefrontService = require('../services/storefront.service');
 const shippingService = require('../services/shipping.service');
 const couponService = require('../services/coupon.service');
 const emailService = require('../services/email.service');
+const marketingService = require('../services/marketing.service');
 const planService = require('../services/subscriptionPlan.service');
 const subscriptionSettingsService = require('../services/subscriptionSettings.service');
 const customSubscriptionService = require('../services/customSubscription.service');
@@ -116,6 +117,7 @@ const contact = asyncHandler(async (req, res) => {
 });
 
 const newsletter = asyncHandler(async (req, res) => {
+  await marketingService.subscribeFromNewsletter(req.body.email);
   const result = await emailService.sendNewsletterWelcome({ email: req.body.email });
   if (!result?.sent) {
     throw new AppError(
