@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { BANNER_POSITIONS } = require('../config/constants');
+const { BANNER_POSITIONS, POPUP_TEMPLATES } = require('../config/constants');
 const { baseSchemaOptions, imageSchema } = require('./base');
 
 const bannerVideoSchema = new mongoose.Schema(
@@ -85,6 +85,9 @@ const bannerSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true, index: true },
     startsAt: { type: Date, default: null },
     endsAt: { type: Date, default: null },
+    popupTemplate: { type: String, enum: POPUP_TEMPLATES, default: 'club' },
+    popupOffer: { type: String, trim: true, default: '', maxlength: 80 },
+    popupOfferNote: { type: String, trim: true, default: '', maxlength: 240 },
     popupFrequencyDays: { type: Number, min: 0, default: 7 },
     isDismissible: { type: Boolean, default: true },
   },

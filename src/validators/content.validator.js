@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const {
   BANNER_POSITIONS,
+  POPUP_TEMPLATES,
   HOME_SECTION_TYPES,
   CONTENT_STATUS,
 } = require('../config/constants');
@@ -119,6 +120,9 @@ const bannerSchema = z.object({
   isActive: z.boolean().optional().default(true),
   startsAt: nullableDate,
   endsAt: nullableDate,
+  popupTemplate: z.enum(POPUP_TEMPLATES).optional().default('club'),
+  popupOffer: optionalString(80),
+  popupOfferNote: optionalString(240),
   popupFrequencyDays: z.coerce.number().int().min(0).optional().default(7),
   isDismissible: z.boolean().optional().default(true),
 });

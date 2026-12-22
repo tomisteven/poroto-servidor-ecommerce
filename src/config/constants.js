@@ -42,6 +42,8 @@ const BANNER_POSITIONS = Object.freeze([
   'popup',
 ]);
 
+const POPUP_TEMPLATES = Object.freeze(['club', 'split', 'postal', 'flyer', 'ticket']);
+
 const HOME_SECTION_TYPES = Object.freeze([
   'hero',
   'benefits',
@@ -151,6 +153,7 @@ module.exports = {
   PAYMENT_STATUS,
   DELIVERY_METHODS,
   BANNER_POSITIONS,
+  POPUP_TEMPLATES,
   HOME_SECTION_TYPES,
   CONTENT_STATUS,
   SUBSCRIPTION_PLAN_TYPES,

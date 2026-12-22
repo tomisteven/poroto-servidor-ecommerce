@@ -15,7 +15,7 @@ const { listPlans, publicPlan } = require('./subscriptionPlan.service');
 const { getPublicSubscriptionSettings } = require('./subscriptionSettings.service');
 const AppError = require('../utils/AppError');
 const { parsePagination, buildPagination } = require('../utils/pagination');
-const { PRODUCT_TYPES } = require('../config/constants');
+const { PRODUCT_TYPES, POPUP_TEMPLATES } = require('../config/constants');
 const { formatOptionLabel, parseWeightKg } = require('../utils/productOption');
 const {
   productCategoryIds,
@@ -632,6 +632,9 @@ async function listBanners(position) {
     rotationSeconds: banner.rotationSeconds || 2,
     isDismissible: banner.isDismissible !== false,
     popupFrequencyDays: banner.popupFrequencyDays ?? 7,
+    popupTemplate: POPUP_TEMPLATES.includes(banner.popupTemplate) ? banner.popupTemplate : 'club',
+    popupOffer: banner.popupOffer || '',
+    popupOfferNote: banner.popupOfferNote || '',
   }));
 }
 

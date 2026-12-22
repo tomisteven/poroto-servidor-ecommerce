@@ -41,6 +41,9 @@ describe('banner popup de ofertas', () => {
       order: 2,
       popupFrequencyDays: 0,
       isDismissible: false,
+      popupTemplate: 'ticket',
+      popupOffer: '25% OFF',
+      popupOfferNote: 'todos los meses.\nEn la caja a medida.',
     });
     await Banner.create({
       name: 'Popup inactivo',
@@ -53,6 +56,9 @@ describe('banner popup de ofertas', () => {
     expect(items[0]).toMatchObject({
       name: 'Popup ofertas',
       position: 'popup',
+      popupTemplate: 'ticket',
+      popupOffer: '25% OFF',
+      popupOfferNote: 'todos los meses.\nEn la caja a medida.',
       title: 'Ofertas y descuentos',
       titleHighlight: 'directo a tu email',
       subtitle: 'Sumate a la lista',
@@ -62,6 +68,26 @@ describe('banner popup de ofertas', () => {
       link: '/ofertas',
       popupFrequencyDays: 0,
       isDismissible: false,
+    });
+  });
+
+  test('usa Oferta Club por defecto si el banner no tiene plantilla guardada', async () => {
+    await mongoose.connection.db.collection('banners').insertOne({
+      name: 'Popup legado',
+      position: 'popup',
+      isActive: true,
+      title: 'Ofertas',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const items = await storefrontService.listBanners('popup');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      name: 'Popup legado',
+      popupTemplate: 'club',
+      popupOffer: '',
+      popupOfferNote: '',
     });
   });
 

@@ -72,6 +72,24 @@ describe('validador de banners', () => {
     expect(result.data.popupFrequencyDays).toBe(0);
     expect(result.data.isDismissible).toBe(false);
 
+    const withTemplate = bannerSchema.safeParse(
+      baseBanner({
+        position: 'popup',
+        popupTemplate: 'ticket',
+        popupOffer: '25% OFF',
+        popupOfferNote: 'todos los meses',
+      })
+    );
+    expect(withTemplate.success).toBe(true);
+    expect(withTemplate.data.popupTemplate).toBe('ticket');
+    expect(withTemplate.data.popupOffer).toBe('25% OFF');
+    expect(withTemplate.data.popupOfferNote).toBe('todos los meses');
+
+    const invalidTemplate = bannerSchema.safeParse(
+      baseBanner({ position: 'popup', popupTemplate: 'inventada' })
+    );
+    expect(invalidTemplate.success).toBe(false);
+
     const negative = bannerSchema.safeParse(
       baseBanner({ position: 'popup', popupFrequencyDays: -1 })
     );
