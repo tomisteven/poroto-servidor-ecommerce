@@ -21,4 +21,39 @@ const summary = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { track, summary };
+const getSettings = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: await analyticsService.getExclusionSettings(req.ip),
+  });
+});
+
+const addExclusion = asyncHandler(async (req, res) => {
+  const added = await analyticsService.addExcludedIp(req.body.ip);
+  res.json({
+    success: true,
+    data: {
+      ...(await analyticsService.getExclusionSettings(req.ip)),
+      added,
+    },
+  });
+});
+
+const removeExclusion = asyncHandler(async (req, res) => {
+  const removed = await analyticsService.removeExcludedIp(req.body.ip);
+  res.json({
+    success: true,
+    data: {
+      ...(await analyticsService.getExclusionSettings(req.ip)),
+      removed,
+    },
+  });
+});
+
+module.exports = {
+  track,
+  summary,
+  getSettings,
+  addExclusion,
+  removeExclusion,
+};

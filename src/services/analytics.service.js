@@ -1,6 +1,9 @@
 const crypto = require('crypto');
+const net = require('net');
 const env = require('../config/env');
+const AppError = require('../utils/AppError');
 const PageView = require('../models/PageView');
+const AnalyticsSettings = require('../models/AnalyticsSettings');
 
 const TIME_ZONE = 'America/Argentina/Buenos_Aires';
 const IGNORED_PATH_PREFIXES = ['/api', '/_next'];
@@ -204,11 +207,165 @@ function cleanHeaderText(value, maxLength = 100) {
     .slice(0, maxLength);
 }
 
+function normalizeIp(value) {
+  let raw = String(value || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('::ffff:')) raw = raw.slice(7);
+  raw = raw.split('%')[0];
+  const family = net.isIP(raw);
+  if (!family) return '';
+  return family === 4 ? raw : raw.toLowerCase();
+}
+
+function ipv4ToInt(ip) {
+  return ip
+    .split('.')
+    .reduce((total, part) => ((total << 8) | Number(part)) >>> 0, 0);
+}
+
+function normalizeIpRule(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+
+  if (raw.includes('/')) {
+    const parts = raw.split('/');
+    if (parts.length !== 2) return null;
+    const base = normalizeIp(parts[0]);
+    const prefix = Number(parts[1]);
+    if (!base || net.isIP(base) !== 4) return null;
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return null;
+    return {
+      raw: `${base}/${prefix}`,
+      ip: base,
+      family: 4,
+      prefix,
+      value: ipv4ToInt(base),
+    };
+  }
+
+  const ip = normalizeIp(raw);
+  if (!ip) return null;
+  const family = net.isIP(ip);
+  return {
+    raw: ip,
+    ip,
+    family,
+    prefix: family === 4 ? 32 : 128,
+    value: family === 4 ? ipv4ToInt(ip) : null,
+  };
+}
+
+function ipMatchesRule(ipValue, ruleValue) {
+  const ip = normalizeIp(ipValue);
+  const rule =
+    typeof ruleValue === 'string' ? normalizeIpRule(ruleValue) : ruleValue;
+  if (!ip || !rule) return false;
+
+  const family = net.isIP(ip);
+  if (family !== rule.family) return false;
+
+  if (family === 4) {
+    const mask =
+      rule.prefix === 0 ? 0 : (0xffffffff << (32 - rule.prefix)) >>> 0;
+    return (ipv4ToInt(ip) & mask) === (rule.value & mask);
+  }
+  return ip === rule.ip;
+}
+
+function getEnvExcludedRules() {
+  return String(env.ANALYTICS_EXCLUDED_IPS || '')
+    .split(',')
+    .map((item) => normalizeIpRule(item))
+    .filter(Boolean);
+}
+
+async function getStoredExcludedIps() {
+  const document = await AnalyticsSettings.findOne({ key: 'analytics' })
+    .select('excludedIps')
+    .lean();
+  return Array.isArray(document?.excludedIps) ? document.excludedIps : [];
+}
+
+async function listExcludedIps() {
+  const envRules = String(env.ANALYTICS_EXCLUDED_IPS || '')
+    .split(',')
+    .map((item) => normalizeIpRule(item)?.raw)
+    .filter(Boolean);
+  const storedRules = (await getStoredExcludedIps())
+    .map((item) => normalizeIpRule(item)?.raw)
+    .filter(Boolean);
+
+  const seen = new Set();
+  const items = [];
+  for (const [ip, source] of [
+    ...envRules.map((item) => [item, 'env']),
+    ...storedRules.map((item) => [item, 'list']),
+  ]) {
+    if (!ip || seen.has(ip)) continue;
+    seen.add(ip);
+    items.push({ ip, source });
+  }
+  return items;
+}
+
+async function isExcludedIp(ipValue) {
+  const ip = normalizeIp(ipValue);
+  if (!ip) return false;
+  const storedRules = (await getStoredExcludedIps())
+    .map((item) => normalizeIpRule(item))
+    .filter(Boolean);
+  return [...getEnvExcludedRules(), ...storedRules].some((rule) =>
+    ipMatchesRule(ip, rule)
+  );
+}
+
+async function getExclusionSettings(ipValue) {
+  const currentIp = normalizeIp(ipValue);
+  const [currentIpExcluded, excludedIps] = await Promise.all([
+    currentIp ? isExcludedIp(currentIp) : Promise.resolve(false),
+    listExcludedIps(),
+  ]);
+  return { currentIp, currentIpExcluded, excludedIps };
+}
+
+async function addExcludedIp(rawValue) {
+  const rule = normalizeIpRule(rawValue);
+  if (!rule) {
+    throw new AppError(
+      'Ingresá una IP o rango IPv4 válido (por ejemplo 200.1.2.3 o 200.1.2.0/24).',
+      422,
+      'INVALID_EXCLUDED_IP'
+    );
+  }
+  await AnalyticsSettings.findOneAndUpdate(
+    { key: 'analytics' },
+    {
+      $addToSet: { excludedIps: rule.raw },
+      $setOnInsert: { key: 'analytics' },
+    },
+    { upsert: true, setDefaultsOnInsert: true }
+  );
+  return rule.raw;
+}
+
+async function removeExcludedIp(rawValue) {
+  const rule = normalizeIpRule(rawValue);
+  if (!rule) {
+    throw new AppError('La IP o rango no es válido.', 422, 'INVALID_EXCLUDED_IP');
+  }
+  await AnalyticsSettings.updateOne(
+    { key: 'analytics' },
+    { $pull: { excludedIps: rule.raw } }
+  );
+  return rule.raw;
+}
+
 function buildVisitorId(ip, userAgent) {
   const salt = String(env.ANALYTICS_HASH_SALT || env.JWT_ACCESS_SECRET || 'poroto-analytics');
+  const normalizedIp = normalizeIp(ip) || String(ip || '');
   return crypto
     .createHmac('sha256', salt)
-    .update(`${String(ip || '')}|${String(userAgent || '')}`)
+    .update(`${normalizedIp}|${String(userAgent || '')}`)
     .digest('hex')
     .slice(0, 32);
 }
@@ -226,6 +383,7 @@ async function recordVisit({
   const safePath = normalizeTrackedPath(path);
   if (!safePath) return { recorded: false, reason: 'ignored_path' };
   if (isBotUserAgent(userAgent)) return { recorded: false, reason: 'bot' };
+  if (await isExcludedIp(ip)) return { recorded: false, reason: 'excluded_ip' };
 
   const { source, referrerHost } = resolveTrafficSource(referrer, utmSource);
   const document = await PageView.create({
@@ -364,6 +522,14 @@ module.exports = {
   normalizeUtmSource,
   classifySource,
   resolveTrafficSource,
+  normalizeIp,
+  normalizeIpRule,
+  ipMatchesRule,
+  listExcludedIps,
+  isExcludedIp,
+  getExclusionSettings,
+  addExcludedIp,
+  removeExcludedIp,
   isBotUserAgent,
   detectDevice,
   buildVisitorId,

@@ -5,6 +5,7 @@ const analyticsService = require('../src/services/analytics.service');
 
 let mongod;
 let PageView;
+let AnalyticsSettings;
 
 const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
@@ -17,6 +18,7 @@ beforeAll(async () => {
     runtimeAdapters: { os },
   });
   PageView = require('../src/models/PageView');
+  AnalyticsSettings = require('../src/models/AnalyticsSettings');
 });
 
 afterAll(async () => {
@@ -26,6 +28,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await PageView.deleteMany({});
+  await AnalyticsSettings.deleteMany({});
 });
 
 describe('estadísticas de visitas', () => {
@@ -249,5 +252,70 @@ describe('estadísticas de visitas', () => {
       visitors: 2,
     });
     expect(updated.totals.avgDaily).toBe(0.9);
+  });
+
+  test('excluye del conteo IPs y rangos IPv4 configurados desde el panel', async () => {
+    const {
+      normalizeIp,
+      normalizeIpRule,
+      ipMatchesRule,
+      addExcludedIp,
+      removeExcludedIp,
+      listExcludedIps,
+      getExclusionSettings,
+      recordVisit,
+    } = analyticsService;
+    const now = new Date('2026-12-21T15:00:00Z');
+
+    expect(normalizeIp('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(normalizeIp('2001:DB8::1')).toBe('2001:db8::1');
+    expect(normalizeIp('no-es-ip')).toBe('');
+    expect(normalizeIpRule('203.0.113.0/24')).toMatchObject({
+      raw: '203.0.113.0/24',
+      family: 4,
+      prefix: 24,
+    });
+    expect(ipMatchesRule('203.0.113.200', '203.0.113.0/24')).toBe(true);
+    expect(ipMatchesRule('203.0.114.1', '203.0.113.0/24')).toBe(false);
+    expect(
+      ipMatchesRule('::ffff:203.0.113.200', normalizeIpRule('203.0.113.0/24'))
+    ).toBe(true);
+    expect(ipMatchesRule('2001:db8::1', '2001:db8::1')).toBe(true);
+
+    await expect(addExcludedIp('no-es-ip')).rejects.toMatchObject({ statusCode: 422 });
+
+    expect(await addExcludedIp('203.0.113.0/24')).toBe('203.0.113.0/24');
+    expect(await listExcludedIps()).toEqual(
+      expect.arrayContaining([{ ip: '203.0.113.0/24', source: 'list' }])
+    );
+
+    const blocked = await recordVisit({
+      path: '/productos',
+      userAgent: MOBILE_UA,
+      ip: '203.0.113.55',
+      now,
+    });
+    expect(blocked).toMatchObject({ recorded: false, reason: 'excluded_ip' });
+    expect(await PageView.countDocuments({})).toBe(0);
+    expect((await getExclusionSettings('203.0.113.55')).currentIpExcluded).toBe(true);
+
+    const allowed = await recordVisit({
+      path: '/productos',
+      userAgent: MOBILE_UA,
+      ip: '198.51.100.20',
+      now,
+    });
+    expect(allowed.recorded).toBe(true);
+
+    await removeExcludedIp('203.0.113.0/24');
+    expect((await getExclusionSettings('203.0.113.55')).currentIpExcluded).toBe(false);
+    await PageView.deleteMany({});
+    const afterRemoval = await recordVisit({
+      path: '/productos',
+      userAgent: MOBILE_UA,
+      ip: '203.0.113.55',
+      now,
+    });
+    expect(afterRemoval.recorded).toBe(true);
   });
 });
