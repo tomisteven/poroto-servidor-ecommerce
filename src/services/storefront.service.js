@@ -50,6 +50,18 @@ function activeDateFilter(now = new Date()) {
   };
 }
 
+// Fecha local de Argentina (YYYY-MM-DD) a la que corresponde el precio vigente.
+function argentinaDateKey(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const read = (type) => parts.find((part) => part.type === type)?.value || '';
+  return `${read('year')}-${read('month')}-${read('day')}`;
+}
+
 function publicImage(image) {
   if (!image || !image.url) return null;
   return {
@@ -187,6 +199,7 @@ function serializeProduct(product, now = new Date()) {
           : null,
     saleByKg: product.type === PRODUCT_TYPES.BULK || Boolean(product.saleByKg),
     effectivePrice,
+    priceUpdatedDate: argentinaDateKey(now),
     stock,
     stockKg: product.stockKg || 0,
     inStock,
@@ -1287,5 +1300,6 @@ module.exports = {
   getSitemapData,
   listRedirects,
   serializeProduct,
+  argentinaDateKey,
   publicImage,
 };
