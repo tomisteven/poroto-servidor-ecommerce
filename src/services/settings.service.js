@@ -2,6 +2,33 @@ const SiteSettings = require('../models/SiteSettings');
 const ThemeSettings = require('../models/ThemeSettings');
 const { isMercadoPagoConfigured, hasMercadoPagoBricks } = require('./payment.service');
 
+const PRODUCT_CARD_MODELS = ['classic', 'minimal', 'premium', 'editorial'];
+const PRODUCT_COLUMN_OPTIONS = [2, 3, 4];
+const DEFAULT_PRODUCT_DISPLAY = {
+  cardModel: 'classic',
+  mobileColumns: 2,
+  desktopColumns: 4,
+};
+
+function normalizeColumns(value, fallback) {
+  const columns = Number(value);
+  return PRODUCT_COLUMN_OPTIONS.includes(columns) ? columns : fallback;
+}
+
+function normalizeProductDisplay(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  return {
+    cardModel: PRODUCT_CARD_MODELS.includes(source.cardModel)
+      ? source.cardModel
+      : DEFAULT_PRODUCT_DISPLAY.cardModel,
+    mobileColumns: normalizeColumns(source.mobileColumns, DEFAULT_PRODUCT_DISPLAY.mobileColumns),
+    desktopColumns: normalizeColumns(
+      source.desktopColumns,
+      DEFAULT_PRODUCT_DISPLAY.desktopColumns
+    ),
+  };
+}
+
 async function getPublicSettings() {
   const [site, theme] = await Promise.all([
     SiteSettings.findOne({ key: 'site' }).lean(),
@@ -39,6 +66,7 @@ async function getPublicSettings() {
         radius: theme.radius,
         buttons: theme.buttons,
         cards: theme.cards,
+        productDisplay: normalizeProductDisplay(theme.productDisplay),
         animations: theme.animations,
         logoLight: theme.logoLight,
         logoDark: theme.logoDark,
@@ -54,4 +82,10 @@ async function getPublicSettings() {
   };
 }
 
-module.exports = { getPublicSettings };
+module.exports = {
+  getPublicSettings,
+  normalizeProductDisplay,
+  DEFAULT_PRODUCT_DISPLAY,
+  PRODUCT_CARD_MODELS,
+  PRODUCT_COLUMN_OPTIONS,
+};

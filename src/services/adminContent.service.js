@@ -16,6 +16,7 @@ const { uniqueSlug } = require('../utils/slug');
 const { parsePagination, buildPagination } = require('../utils/pagination');
 const { resolveImage } = require('./media.service');
 const { revalidate } = require('./revalidate.service');
+const { normalizeProductDisplay } = require('./settings.service');
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -524,6 +525,14 @@ async function prepareTheme(data, existing = null) {
     if (data[key]) prepared[key] = await resolveImage(data[key]);
     else if (existing && data[key] === null) prepared[key] = null;
   }
+  const existingDisplay = existing?.productDisplay
+    ? typeof existing.productDisplay.toObject === 'function'
+      ? existing.productDisplay.toObject()
+      : existing.productDisplay
+    : {};
+  const incomingDisplay =
+    data.productDisplay && typeof data.productDisplay === 'object' ? data.productDisplay : {};
+  prepared.productDisplay = normalizeProductDisplay({ ...existingDisplay, ...incomingDisplay });
   return prepared;
 }
 

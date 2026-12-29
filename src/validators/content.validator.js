@@ -269,6 +269,13 @@ const themeSettingsSchema = z.object({
   radius: z.record(z.string(), z.string()).optional(),
   buttons: z.record(z.string(), z.any()).optional(),
   cards: z.record(z.string(), z.any()).optional(),
+  productDisplay: z
+    .object({
+      cardModel: z.enum(['classic', 'minimal', 'premium', 'editorial']).optional(),
+      mobileColumns: z.coerce.number().int().min(2).max(4).optional(),
+      desktopColumns: z.coerce.number().int().min(2).max(4).optional(),
+    })
+    .optional(),
   animations: z.record(z.string(), z.any()).optional(),
 });
 

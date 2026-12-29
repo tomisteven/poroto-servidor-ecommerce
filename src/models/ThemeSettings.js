@@ -50,6 +50,16 @@ const themeSettingsSchema = new mongoose.Schema(
       style: { type: String, enum: ['elevated', 'bordered', 'flat'], default: 'elevated' },
       shadow: { type: Boolean, default: true },
     },
+    // Modelo de tarjetas de producto y cantidad de columnas por dispositivo.
+    productDisplay: {
+      cardModel: {
+        type: String,
+        enum: ['classic', 'minimal', 'premium', 'editorial'],
+        default: 'classic',
+      },
+      mobileColumns: { type: Number, enum: [2, 3, 4], default: 2 },
+      desktopColumns: { type: Number, enum: [2, 3, 4], default: 4 },
+    },
     animations: {
       enabled: { type: Boolean, default: true },
       intensity: { type: String, enum: ['suave', 'media', 'alta'], default: 'media' },
