@@ -10,6 +10,7 @@ const { brandSchema } = require('../src/validators/taxonomy.validator');
 
 let mongod;
 let Brand;
+let Product;
 let HomeSection;
 let taxonomyService;
 let storefrontService;
@@ -20,6 +21,7 @@ beforeAll(async () => {
     runtimeAdapters: { os },
   });
   Brand = require('../src/models/Brand');
+  Product = require('../src/models/Product');
   HomeSection = require('../src/models/HomeSection');
   taxonomyService = require('../src/services/taxonomy.service');
   storefrontService = require('../src/services/storefront.service');
@@ -32,6 +34,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await Brand.deleteMany({});
+  await Product.deleteMany({});
   await HomeSection.deleteMany({});
 });
 
@@ -66,6 +69,31 @@ describe('carrusel de marcas del home', () => {
       slug: 'inactiva',
       isActive: false,
     });
+    await Brand.create({
+      name: 'Sin productos',
+      slug: 'sin-productos',
+      isActive: true,
+    });
+    await Product.create([
+      {
+        name: 'Producto visible',
+        slug: 'producto-visible',
+        brand: visible._id,
+        type: 'unit',
+        price: 1000,
+        stock: 1,
+        status: 'activo',
+      },
+      {
+        name: 'Producto de marca oculta',
+        slug: 'producto-marca-oculta',
+        brand: hidden._id,
+        type: 'unit',
+        price: 1000,
+        stock: 1,
+        status: 'activo',
+      },
+    ]);
     await HomeSection.create({
       name: 'Marcas',
       type: 'brands',
@@ -79,6 +107,7 @@ describe('carrusel de marcas del home', () => {
     expect(allActive.map((brand) => brand.slug).sort()).toEqual([
       'generica',
       'marca-visible',
+      'sin-productos',
     ]);
     expect(allActive.find((brand) => brand.slug === 'generica').hideInHomeCarousel).toBe(true);
 

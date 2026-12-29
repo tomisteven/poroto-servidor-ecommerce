@@ -520,7 +520,14 @@ async function getCategoryTree() {
     else roots.push(node);
   });
 
-  return roots;
+  // Las categorías vacías no se exponen en el menú ni en los filtros públicos:
+  // sus páginas redirigen y no deben generar enlaces internos hacia URLs no indexables.
+  const hasProducts = (node) => {
+    node.children = node.children.filter(hasProducts);
+    return (countMap.get(node.id) || 0) > 0 || node.children.length > 0;
+  };
+
+  return roots.filter(hasProducts);
 }
 
 async function getCategoryBySlug(slug) {
@@ -570,16 +577,30 @@ async function getCategoryBySlug(slug) {
 async function listBrands({ forHomeCarousel = false } = {}) {
   const filter = { isActive: true };
   if (forHomeCarousel) filter.hideInHomeCarousel = { $ne: true };
-  const brands = await Brand.find(filter).sort('order name').lean();
-  return brands.map((brand) => ({
-    id: brand._id.toString(),
-    name: brand.name,
-    slug: brand.slug,
-    description: brand.description || '',
-    logo: publicImage(brand.logo),
-    website: brand.website || '',
-    hideInHomeCarousel: Boolean(brand.hideInHomeCarousel),
-  }));
+  const [brands, activeBrandIds] = await Promise.all([
+    Brand.find(filter).sort('order name').lean(),
+    forHomeCarousel
+      ? Product.distinct('brand', {
+          status: 'activo',
+          subscriptionOnly: { $ne: true },
+          brand: { $ne: null },
+        })
+      : Promise.resolve(null),
+  ]);
+  const allowedBrandIds = activeBrandIds
+    ? new Set(activeBrandIds.map((id) => String(id)))
+    : null;
+  return brands
+    .filter((brand) => !allowedBrandIds || allowedBrandIds.has(String(brand._id)))
+    .map((brand) => ({
+      id: brand._id.toString(),
+      name: brand.name,
+      slug: brand.slug,
+      description: brand.description || '',
+      logo: publicImage(brand.logo),
+      website: brand.website || '',
+      hideInHomeCarousel: Boolean(brand.hideInHomeCarousel),
+    }));
 }
 
 async function getBrandBySlug(slug) {
@@ -810,20 +831,39 @@ async function getHome() {
 
     if (section.type === 'featuredCategories') {
       const limit = Math.min(Number(content.limit) || 8, 12);
-      let categories = (content.categorySlugs || [])
-        .map((slug) => categoryBySlug.get(slug))
-        .filter(Boolean);
+      const seen = new Set();
+      let categories = [];
 
-      if (!categories.length) {
-        categories = flatCategories
-          .filter((category) => category.showInMenu !== false && category.productCount > 0)
+      for (const slug of content.categorySlugs || []) {
+        const category = categoryBySlug.get(slug);
+        if (!category || seen.has(category.id)) continue;
+        seen.add(category.id);
+        categories.push(category);
+        if (categories.length >= limit) break;
+      }
+
+      // Completa con categorías con productos si alguna de las configuradas
+      // quedó vacía, para no enlazar páginas que redirigen.
+      if (categories.length < limit) {
+        const fallback = flatCategories
+          .filter(
+            (category) =>
+              category.showInMenu !== false &&
+              !seen.has(category.id) &&
+              (category.productCount > 0 || (category.children || []).length > 0)
+          )
           .sort(
             (a, b) =>
               b.productCount - a.productCount ||
               (a.order || 0) - (b.order || 0) ||
               a.name.localeCompare(b.name, 'es')
-          )
-          .slice(0, limit);
+          );
+        for (const category of fallback) {
+          if (categories.length >= limit) break;
+          if (seen.has(category.id)) continue;
+          seen.add(category.id);
+          categories.push(category);
+        }
       }
 
       const categoriesWithoutImage = categories.filter((category) => !category.image?.url);
@@ -1174,13 +1214,71 @@ async function search(query) {
   };
 }
 
+async function getMissingContentPaths() {
+  const [categories, categoryCounts, brands, activeBrandIds] = await Promise.all([
+    Category.find({ isActive: true }).select('_id slug parent').lean(),
+    Product.aggregate([
+      { $match: { status: 'activo', subscriptionOnly: { $ne: true } } },
+      { $project: { categories: PRODUCT_CATEGORY_ARRAY_EXPR } },
+      { $unwind: '$categories' },
+      { $group: { _id: '$categories', count: { $sum: 1 } } },
+    ]),
+    Brand.find({ isActive: true }).select('_id slug').lean(),
+    Product.distinct('brand', {
+      status: 'activo',
+      subscriptionOnly: { $ne: true },
+      brand: { $ne: null },
+    }),
+  ]);
+
+  const countByCategory = new Map(categoryCounts.map((row) => [String(row._id), row.count]));
+  const childrenByParent = new Map();
+  for (const category of categories) {
+    if (!category.parent) continue;
+    const parentId = String(category.parent);
+    if (!childrenByParent.has(parentId)) childrenByParent.set(parentId, []);
+    childrenByParent.get(parentId).push(category);
+  }
+  const memo = new Map();
+  const hasProducts = (category) => {
+    const id = String(category._id);
+    if (memo.has(id)) return memo.get(id);
+    memo.set(id, false);
+    const result =
+      (countByCategory.get(id) || 0) > 0 ||
+      (childrenByParent.get(id) || []).some(hasProducts);
+    memo.set(id, result);
+    return result;
+  };
+
+  const brandIds = new Set(activeBrandIds.map((id) => String(id)));
+  return {
+    emptyCategorySlugs: categories.filter((category) => !hasProducts(category)).map((category) => category.slug),
+    emptyBrandSlugs: brands
+      .filter((brand) => !brandIds.has(String(brand._id)))
+      .map((brand) => brand.slug),
+  };
+}
+
 async function listRedirects() {
-  const redirects = await Redirect.find({ isActive: true }).select('from to statusCode').lean();
-  return redirects.map((redirect) => ({
+  const [redirects, { emptyCategorySlugs, emptyBrandSlugs }] = await Promise.all([
+    Redirect.find({ isActive: true }).select('from to statusCode').lean(),
+    getMissingContentPaths(),
+  ]);
+  const items = redirects.map((redirect) => ({
     from: redirect.from,
     to: redirect.to,
     statusCode: redirect.statusCode,
   }));
+  const seen = new Set(items.map((item) => item.from));
+  const addEmptyRedirect = (from) => {
+    if (seen.has(from)) return;
+    seen.add(from);
+    items.push({ from, to: '/productos', statusCode: 301 });
+  };
+  for (const slug of emptyCategorySlugs) addEmptyRedirect(`/${slug}`);
+  for (const slug of emptyBrandSlugs) addEmptyRedirect(`/marca/${slug}`);
+  return items;
 }
 
 async function getSitemapData() {

@@ -213,10 +213,15 @@ describe('productos con múltiples categorías', () => {
       'snack',
     ]);
 
+    await createCategory('Vacía', 'vacia');
     const tree = await storefrontService.getCategoryTree();
     const bySlug = new Map(tree.map((category) => [category.slug, category]));
     expect(bySlug.get('perros').productCount).toBe(1);
     expect(bySlug.get('snack').productCount).toBe(2);
+    expect(bySlug.has('vacia')).toBe(false);
+
+    const redirects = await storefrontService.listRedirects();
+    expect(redirects).toContainEqual({ from: '/vacia', to: '/productos', statusCode: 301 });
 
     const snackPage = await storefrontService.getCategoryBySlug('snack');
     expect(snackPage.category.productCount).toBe(2);

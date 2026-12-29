@@ -90,6 +90,20 @@ app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(cookieParser());
 app.use(sanitizeRequest);
 
+// La API no debe indexarse en buscadores. Además de responder JSON, puede
+// recibir rastreos de prueba sobre la raíz; se los excluye explícitamente.
+app.use((req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
+
+app.get('/robots.txt', (req, res) => {
+  res
+    .type('text/plain')
+    .set('Cache-Control', 'public, max-age=3600')
+    .send('User-agent: *\nDisallow: /\n');
+});
+
 // En Vercel cada invocación puede reutilizar la conexión; connectDB es idempotente.
 // Nos conectamos solo cuando entra una ruta /api y después del rate limit, así
 // escaneos, 404 o pedidos frenados no abren conexiones a MongoDB.
