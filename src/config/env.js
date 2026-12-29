@@ -91,6 +91,7 @@ const envSchema = z.object({
 
   CLIENT_REVALIDATE_URL: z.string().optional().default('http://localhost:3000/api/revalidate'),
   REVALIDATE_SECRET: z.string().optional().default('dev-revalidate-secret'),
+  ALLOWED_COUNTRY_CODES: z.string().optional().default('AR'),
   CRON_SECRET: z.string().optional().default(''),
   POS_SYNC_API_KEY: z.string().optional().default(''),
 

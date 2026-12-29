@@ -10,6 +10,7 @@ const { connectDB } = require('./config/db');
 const AppError = require('./utils/AppError');
 const routes = require('./routes');
 const sanitizeRequest = require('./middlewares/sanitize');
+const countryAccess = require('./middlewares/countryAccess');
 const { apiLimiter } = require('./middlewares/rateLimit');
 const { notFoundHandler, errorHandler } = require('./middlewares/error');
 
@@ -101,6 +102,10 @@ const ensureDatabase = async (req, res, next) => {
   }
 };
 
+// Restricción geográfica: solo Argentina (excepto webhooks, cron, health y
+// llamadas internas firmadas del storefront). Se evalúa antes del rate limit y
+// de abrir conexiones a MongoDB para frenar tráfico extranjero cuanto antes.
+app.use('/api', countryAccess);
 app.use('/api', apiLimiter, ensureDatabase, routes);
 
 app.use(notFoundHandler);
