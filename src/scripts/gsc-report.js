@@ -34,6 +34,7 @@ function argValue(name, fallback = '') {
 
 const DAYS = Math.min(Math.max(Number(argValue('days', '28')) || 28, 1), 180);
 const LAG_DAYS = Math.min(Math.max(Number(argValue('lag', '3')) || 0, 0), 14);
+const ROWS = Math.min(Math.max(Number(argValue('rows', '50')) || 50, 5), 200);
 const SITE_URL = String(argValue('site', process.env.GSC_SITE_URL || DEFAULT_SITE)).trim();
 const OUT_FILE = String(argValue('out', '')).trim();
 
@@ -249,12 +250,12 @@ async function queryAnalytics(token, body) {
     await Promise.all([
       queryAnalytics(token, { ...period }),
       queryAnalytics(token, { ...previousPeriod }),
-      queryAnalytics(token, { ...period, dimensions: ['query'], rowLimit: 25 }),
-      queryAnalytics(token, { ...period, dimensions: ['page'], rowLimit: 25 }),
+      queryAnalytics(token, { ...period, dimensions: ['query'], rowLimit: ROWS }),
+      queryAnalytics(token, { ...period, dimensions: ['page'], rowLimit: ROWS }),
       queryAnalytics(token, {
         ...period,
         dimensions: ['query', 'page'],
-        rowLimit: 30,
+        rowLimit: Math.min(ROWS * 2, 500),
       }),
     ]);
 
