@@ -194,8 +194,11 @@ const redirectPathSchema = z
     (value) =>
       !value.startsWith('//') &&
       !value.includes('\\') &&
-      !/^[a-z][a-z0-9+.-]*:/i.test(value),
-    'Ingresá una ruta interna válida (sin //, \\\\ ni esquemas como https:).'
+      !/^[a-z][a-z0-9+.-]*:/i.test(value) &&
+      // Espacios y caracteres de control: el parser de URL los elimina y
+      // "/\t/evil.com" se convertiría en "//evil.com" (redirección abierta).
+      !/[\u0000-\u0020\u007f]/.test(value),
+    'Ingresá una ruta interna válida (sin //, \\, espacios ni esquemas como https:).'
   );
 
 const redirectSchema = z.object({

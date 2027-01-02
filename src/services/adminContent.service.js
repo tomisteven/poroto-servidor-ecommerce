@@ -59,7 +59,11 @@ function normalizeMenuItems(items = []) {
 }
 
 function normalizeRedirect(value) {
-  const raw = String(value || '').trim();
+  // Sin espacios ni caracteres de control: además de normalizar, evita que un
+  // destino como "/\t/evil.com" se interprete como "//evil.com" al redirigir.
+  const raw = String(value || '')
+    .replace(/[\u0000-\u0020\u007f]/g, '')
+    .trim();
   if (!raw) return '/';
   return `/${raw.replace(/^\/+/, '')}`;
 }
@@ -593,6 +597,7 @@ module.exports = {
   updateHomeSection,
   deleteHomeSection,
   sanitizeHomeSectionContent,
+  normalizeRedirect,
   listCoupons,
   getCoupon,
   createCoupon,

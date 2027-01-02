@@ -2,7 +2,7 @@ const { timingSafeEqualStrings } = require('../src/utils/safeCompare');
 const sanitizeRequest = require('../src/middlewares/sanitize');
 const { detectImageMime, validateImageUpload } = require('../src/middlewares/validateImageUpload');
 const { buildIdentityPairs } = require('../src/services/customerLink.service');
-const { sanitizeHomeSectionContent } = require('../src/services/adminContent.service');
+const { sanitizeHomeSectionContent, normalizeRedirect } = require('../src/services/adminContent.service');
 const { getNotificationUrl } = require('../src/services/payment.service');
 const { redirectSchema } = require('../src/validators/content.validator');
 
@@ -113,6 +113,11 @@ describe('endurecimiento de seguridad', () => {
     expect(redirectSchema.safeParse({ from: '/viejo', to: '//evil.example' }).success).toBe(false);
     expect(redirectSchema.safeParse({ from: '/viejo', to: 'https://evil.example' }).success).toBe(false);
     expect(redirectSchema.safeParse({ from: '/viejo', to: '/\\evil.example' }).success).toBe(false);
+    expect(redirectSchema.safeParse({ from: '/viejo', to: '/\t/evil.example' }).success).toBe(false);
+    expect(redirectSchema.safeParse({ from: '/viejo', to: '/con espacio' }).success).toBe(false);
+    expect(redirectSchema.safeParse({ from: '/viejo', to: '/nuevo\n' }).success).toBe(true);
+    expect(normalizeRedirect('/\t/evil.example')).toBe('/evil.example');
+    expect(normalizeRedirect(' /productos ')).toBe('/productos');
   });
 
   test('arma la URL de webhook sin confiar en un Host arbitrario', () => {
