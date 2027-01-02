@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { syncProduct, syncBatch } = require('../controllers/pos.sync.controller');
 const validate = require('../middlewares/validate');
-const { posProductSchema } = require('../validators/pos.sync.validator');
+const { posProductSchema, posBatchSchema } = require('../validators/pos.sync.validator');
 const posAuth = require('../middlewares/posAuth');
 
 router.post(
@@ -15,6 +15,7 @@ router.post(
 router.post(
   '/products/batch',
   posAuth,
+  validate(posBatchSchema),
   syncBatch
 );
 
